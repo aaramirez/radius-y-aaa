@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Autorizar con atributos · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="autorizar-con-atributos">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 04 DE 16</span><h1>Autorizar con atributos: diccionarios, VSA y políticas</h1><p class="lede">Un Access-Accept no es solo un «sí»: lleva escrito qué puede hacer cada persona, a qué red entra, por cuánto tiempo y con qué filtros. Este capítulo enseña a leer y a escribir esa respuesta: los diccionarios que ponen nombre a cada número, la VLAN dinámica, los atributos de cada fabricante, los extendidos y las políticas que dan permisos distintos a la misma persona según dónde, cuándo y con qué equipo se conecta.</p></header>
+<section><div class="prose"><p>Miércoles, 9:15. Rodrigo, ingeniero de guardia del NOC, llega a la sede con su laptop, la enchufa en el puerto del escritorio del segundo piso y entra a la red del NOC, desde donde alcanza los sistemas de gestión de los equipos. A las 13:00 baja a almorzar, abre la misma laptop en el Wi-Fi de la cafetería y, otra vez, está en la red del NOC. A las 22:30, desde su casa, abre la VPN y le llega una dirección del grupo de direcciones del NOC con un filtro distinto. A las 3:10 de la madrugada, en una guardia, entra a la consola de un router y el router le da permisos de operador, no de administrador.</p><p>Rodrigo es el mismo en las cuatro escenas, con el mismo usuario y la misma contraseña. Lo que cambia es <b>la respuesta</b>. En cada caso, el servidor AAA le contestó al equipo que preguntaba con un Access-Accept distinto, lleno de atributos distintos, y cada equipo hizo lo que esos atributos decían.</p><p>El capítulo anterior abrió los bytes de un paquete. Este se dedica a lo que viaja en la respuesta: cómo se escribe, quién decide qué se escribe y qué pasa cuando el equipo que la recibe no entiende una parte.</p></div></section>
+<section><h2>El diccionario: nombre, número y tipo de dato</h2><div class="prose"><p>En el cable, un atributo es un número de tipo, un largo y unos bytes. El número <code>27</code> no dice «tiempo máximo de sesión» en ningún lado; los cuatro bytes <code>00 00 70 80</code> no dicen «ocho horas». Para que una persona o un programa los entienda hace falta un <b>diccionario</b> (<i>dictionary</i>): un archivo de texto que, para cada atributo, dice su <b>nombre</b>, su <b>número</b> y su <b>tipo de dato</b> (<i>data type</i>), y que puede darles nombre a los valores posibles.</p><p>El formato más usado es el de FreeRADIUS, que entienden también la biblioteca pyrad y el proyecto del curso. Estas son unas líneas del diccionario del proyecto, <code>radius/datos/dictionary</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">ATTRIBUTE   User-Password            2    string   encrypt=1</span>
+<span class="ln">ATTRIBUTE   Filter-Id                11   string</span>
+<span class="ln">ATTRIBUTE   Class                    25   octets</span>
+<span class="ln">ATTRIBUTE   Vendor-Specific          26   octets</span>
+<span class="ln">ATTRIBUTE   Session-Timeout          27   integer</span>
+<span class="ln">ATTRIBUTE   Tunnel-Type              64   integer  has_tag</span>
+<span class="ln">ATTRIBUTE   Tunnel-Private-Group-Id  81   string   has_tag</span>
+<span class="ln">VALUE       Tunnel-Type       VLAN       13</span>
+<span class="ln">VALUE       NAS-Port-Type     Ethernet   15</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Cada línea <code>ATTRIBUTE</code> tiene la palabra clave, el nombre, el número y el tipo. Algunas llevan una marca al final: <code>encrypt=1</code> avisa que el valor viaja ocultado con el secreto compartido; <code>has_tag</code> avisa que el valor empieza con un byte de <b>etiqueta</b> (<i>tag</i>), que se verá con la VLAN. Las líneas <code>VALUE</code> les ponen nombre a los números de un atributo entero: <code>Tunnel-Type = VLAN</code> viaja como el número 13.</p><p>El tipo decide cómo se convierten los bytes en un valor legible. La <b><a href="https://www.rfc-editor.org/rfc/rfc8044" target="_blank" rel="noopener">RFC 8044</a></b> reunió en un solo documento los tipos de datos de RADIUS, que estaban dispersos en muchas normas:</p><div class="tbl"><table><thead><tr><th>Tipo</th><th>Qué es</th><th>Cómo viaja</th><th>Ejemplo</th></tr></thead><tbody><tr><td><code>string</code> (texto)</td><td>Letras</td><td>Los bytes del texto, sin terminador</td><td><code>Filter-Id = "empleados-basico"</code></td></tr><tr><td><code>octets</code></td><td>Bytes sin interpretar</td><td>Tal cual</td><td><code>Class</code>, una nota que el equipo no lee</td></tr><tr><td><code>integer</code></td><td>Entero sin signo de 32 bits</td><td>4 bytes, el más significativo primero</td><td><code>Session-Timeout = 28800</code>: <code>00 00 70 80</code></td></tr><tr><td><code>ipaddr</code></td><td>Dirección IPv4</td><td>4 bytes</td><td><code>10.10.60.17</code>: <code>0a 0a 3c 11</code></td></tr><tr><td><code>date</code></td><td>Fecha y hora</td><td>Segundos desde el 1 de enero de 1970, en 4 bytes</td><td><code>Event-Timestamp</code></td></tr><tr><td><code>ipv6prefix</code></td><td>Prefijo IPv6</td><td>Un byte reservado, un byte con el largo del prefijo y el prefijo</td><td><code>Delegated-IPv6-Prefix</code></td></tr></tbody></table></div></div><figure class="fig fig-esquema" id="04-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 420" style="min-width:740px" role="img" aria-label="El diccionario pone nombre a los números. Arriba, una línea de diccionario con sus cuatro campos: ATTRIBUTE, el nombre Session-Timeout, el número 27 y el tipo integer. En el centro, el cable, donde viajan los bytes 1b 06 00 00 70 80. A la izquierda, aaa-1 usa el diccionario para escribir; a la derecha, AP-SEDE-07 lo usa para leer: la sesión dura ocho horas. Abajo, un programa sin esa línea solo ve atributo 27 de 4 bytes.">
+  <defs>
+    <marker id="a41-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <text x="40" y="30" class="t t-xs t-b t-m">UNA LÍNEA DEL DICCIONARIO</text>
+  <g class="t t-mono">
+    <rect x="40" y="42" width="170" height="44" rx="6" class="caja"/><text x="125" y="69" text-anchor="middle" class="t-b">ATTRIBUTE</text>
+    <rect x="220" y="42" width="260" height="44" rx="6" class="c-apl"/><text x="350" y="69" text-anchor="middle" class="t-b">Session-Timeout</text>
+    <rect x="490" y="42" width="120" height="44" rx="6" class="c-red"/><text x="550" y="69" text-anchor="middle" class="t-b">27</text>
+    <rect x="620" y="42" width="160" height="44" rx="6" class="c-tra"/><text x="700" y="69" text-anchor="middle" class="t-b">integer</text>
+  </g>
+  <g class="t t-s">
+    <text x="125" y="104" text-anchor="middle" class="t-m">palabra clave</text><text x="350" y="104" text-anchor="middle" class="k-apl t-b">nombre (para personas)</text>
+    <text x="550" y="104" text-anchor="middle" class="k-red t-b">número (en el cable)</text><text x="700" y="104" text-anchor="middle" class="k-tra t-b">tipo de dato</text>
+  </g>
+
+  <rect x="40" y="150" width="200" height="70" rx="10" class="c-apl"/><text x="140" y="178" text-anchor="middle" class="t t-b t-mono">aaa-1</text><text x="140" y="198" text-anchor="middle" class="t t-s">escribe con el diccionario</text>
+  <rect x="720" y="150" width="200" height="70" rx="10" class="c-tra"/><text x="820" y="178" text-anchor="middle" class="t t-b t-mono">AP-SEDE-07</text><text x="820" y="198" text-anchor="middle" class="t t-s">lee con su diccionario</text>
+  <rect x="330" y="160" width="300" height="50" rx="8" class="caja"/><text x="480" y="191" text-anchor="middle" class="t t-b t-mono">1b 06 00 00 70 80</text>
+  <line x1="240" y1="185" x2="326" y2="185" class="ln" style="stroke-width:2" marker-end="url(#a41-fl)"/>
+  <line x1="630" y1="185" x2="716" y2="185" class="ln" style="stroke-width:2" marker-end="url(#a41-fl)"/>
+  <text x="480" y="236" text-anchor="middle" class="t t-s t-m">en el cable solo hay números: tipo 0x1b = 27, largo 6, valor 0x7080</text>
+  <text x="40" y="250" class="t t-s">«Session-Timeout = 28800»</text>
+  <text x="920" y="250" text-anchor="end" class="t t-s">«la sesión dura 8 horas»</text>
+
+  <g class="apagado">
+    <rect x="330" y="290" width="300" height="70" rx="10" class="caja"/>
+    <text x="480" y="318" text-anchor="middle" class="t t-b">Programa sin esa línea</text>
+    <text x="480" y="340" text-anchor="middle" class="t t-s t-mono">«Attr-27 = 00 00 70 80»</text>
+  </g>
+  <line x1="480" y1="212" x2="480" y2="286" class="ln ln-d"/>
+  <text x="650" y="320" class="t t-s">sabe cuánto mide,</text><text x="650" y="336" class="t t-s">no qué significa</text>
+  <text x="480" y="400" text-anchor="middle" class="t t-s t-m">El servidor y el equipo de red tienen que coincidir en los números: el nombre puede variar, el número no.</text>
+</svg></div><figcaption><b>El diccionario pone nombre a los números.</b> Arriba, una línea de diccionario partida en sus cuatro campos: la palabra <code>ATTRIBUTE</code>, el nombre <code>Session-Timeout</code>, el número <code>27</code> y el tipo <code>integer</code>. En el centro, el cable, donde solo viajan bytes: <code>1b 06 00 00 70 80</code>. A la izquierda, <code>aaa-1</code> usa el diccionario para <b>escribir</b>: de «Session-Timeout = 28800» a esos seis bytes. A la derecha, el punto de acceso <code>AP-SEDE-07</code> usa su propio diccionario para <b>leer</b>: de los bytes a «la sesión dura ocho horas». Abajo, en gris, un tercer programa sin esa línea en su diccionario: ve los mismos bytes y solo puede decir «atributo 27, 4 bytes: 00 00 70 80».</figcaption></figure><div class="prose"><p>La consecuencia práctica es una sola, y conviene grabarla: <b>el servidor y el equipo de red tienen que coincidir en los números</b>. Si el servidor tiene un diccionario más nuevo con un atributo que el equipo no conoce, el equipo recibe bytes que no sabe interpretar, y lo que hace con ellos lo decide su fabricante. La última sección del capítulo vuelve sobre eso.</p></div></section>
+<section><h2>Autorizar es responder con atributos</h2><div class="prose"><p>La autenticación termina con un sí o un no. La autorización es todo lo que viene <b>adentro</b> del sí. Estos cuatro atributos estándar de la <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> aparecen en casi cualquier Access-Accept, en el Wi-Fi, en el switch o en la VPN:</p><div class="tbl"><table><thead><tr><th>Atributo</th><th>Número</th><th>Tipo</th><th>Qué le dice al equipo</th></tr></thead><tbody><tr><td><code>Session-Timeout</code></td><td>27</td><td><code>integer</code></td><td>Cuántos segundos puede durar la sesión como máximo. Al cumplirse, el equipo la cierra, o le pide al usuario que se vuelva a autenticar</td></tr><tr><td><code>Idle-Timeout</code></td><td>28</td><td><code>integer</code></td><td>Cuántos segundos sin tráfico se toleran antes de cerrar</td></tr><tr><td><code>Filter-Id</code></td><td>11</td><td><code>string</code></td><td>El <b>nombre</b> de un filtro (una lista de qué se permite y qué no) que ya está configurado en el equipo</td></tr><tr><td><code>Class</code></td><td>25</td><td><code>octets</code></td><td>Una nota del servidor que el equipo no interpreta y devuelve tal cual en cada registro de contabilidad</td></tr></tbody></table></div><p>Así se ven en la respuesta que recibe <code>AP-SEDE-07</code> cuando Andrés, de ventas, se conecta al Wi-Fi de la sede:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">Access-Accept   aaa-1 -&gt; AP-SEDE-07</span>
+<span class="ln">  Tunnel-Type             = VLAN</span>
+<span class="ln">  Tunnel-Medium-Type      = IEEE-802</span>
+<span class="ln">  Tunnel-Private-Group-Id = "110"</span>
+<span class="ln">  Filter-Id               = "empleados-basico"</span>
+<span class="ln">  Session-Timeout         = 28800</span>
+<span class="ln">  Acct-Interim-Interval   = 300</span>
+<span class="ln">  W-Perfil-Wifi           = "empleado"</span>
+<span class="ln">  Class                   = "aaa-1;grupo=ventas;usuario=andres"</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Tres detalles para leerla.</p><p><b><code>Filter-Id</code> es un nombre, no una regla.</b> El servidor no manda «permitir el puerto 443 hacia el sistema de ventas, bloquear la red de gestión»; manda <code>empleados-basico</code>, y el equipo busca en su propia configuración qué significa ese nombre. Es lo mismo que hace un BNG con el nombre del plan. La ventaja es que las reglas se cambian una vez en los equipos y no en la ficha de cada persona. El costo es que el nombre tiene que existir en cada equipo: un <code>Filter-Id</code> desconocido puede dejar al usuario sin filtro, sin red o con un filtro por defecto, según la marca.</p><p><b><code>Session-Timeout</code> no siempre echa al usuario.</b> Ocho horas después, el punto de acceso no corta a Andrés en medio de una llamada: si el servidor agrega <code>Termination-Action = RADIUS-Request</code>, al vencer el tiempo el equipo vuelve a autenticar en silencio, y así el servidor tiene la oportunidad de revisar si Andrés sigue siendo empleado y sigue en ventas. En la red de invitados, en cambio, el tiempo vence y se acabó.</p><p><b><code>Class</code> es una nota para después.</b> El servidor escribe ahí lo que necesitará cuando lleguen los registros de contabilidad (el servidor que decidió, el grupo y el usuario), y la RFC pide que el equipo la devuelva sin tocarla. Así, quien procesa la contabilidad sabe de quién es cada registro sin volver a consultar el directorio. El capítulo <a href="06-contar-y-cambiar.html">Contar y cambiar</a> la usa.</p><p>El resto de la respuesta, la VLAN y el atributo de la marca W, tienen sección propia.</p></div></section>
+<section><h2>La VLAN dinámica</h2><div class="prose"><p>Una <b>VLAN</b> (<i>Virtual Local Area Network</i>, red de área local virtual) es una red separada que comparte los mismos cables y los mismos switches que las demás. En la sede de Fibra Ejemplo, cada grupo de personas tiene la suya, y cada una tiene sus propias reglas de qué puede alcanzar:</p><div class="tbl"><table><thead><tr><th>VLAN</th><th>Quiénes</th><th>Qué alcanzan</th></tr></thead><tbody><tr><td>110</td><td>Empleados de oficina: ventas, finanzas, técnicos en la sede</td><td>Correo, sistemas de oficina, Internet</td></tr><tr><td>120</td><td>NOC</td><td>Además, los sistemas de gestión de la red</td></tr><tr><td>130</td><td>TI y seguridad</td><td>Además, los servidores y la administración</td></tr><tr><td>140</td><td>Impresoras</td><td>Solo el servidor de impresión</td></tr><tr><td>900</td><td>Invitados</td><td>Solo Internet, con ancho de banda limitado</td></tr><tr><td>999</td><td>Cuarentena</td><td>Solo el servidor de actualizaciones</td></tr></tbody></table></div><p>La forma antigua de repartir VLAN era fija: cada puerto del switch se configuraba en una VLAN, y la VLAN dependía del escritorio, no de la persona. Con <b>802.1X</b>, la norma del IEEE que mantiene cerrado el puerto hasta que el usuario se autentica, y RADIUS se hace al revés: el puerto empieza cerrado, la persona se autentica y <b>el servidor dice en la respuesta a qué VLAN va</b>. Rodrigo entra a la 120 en cualquier escritorio y en cualquier punto de acceso. A eso se le llama <b>VLAN dinámica</b> (<i>dynamic VLAN assignment</i>).</p><p>No hay un atributo que se llame «VLAN». La <b><a href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580</a></b>, que describe cómo usar RADIUS con 802.1X, reutilizó tres atributos que existían para otra cosa, los de <b>túneles</b> de la <b><a href="https://www.rfc-editor.org/rfc/rfc2868" target="_blank" rel="noopener">RFC 2868</a></b>, y les dio este sentido:</p><ul><li><code>Tunnel-Type</code> (64) = <code>VLAN</code> (13): «lo que sigue es una VLAN».</li><li><code>Tunnel-Medium-Type</code> (65) = <code>IEEE-802</code> (6): «sobre una red Ethernet o Wi-Fi».</li><li><code>Tunnel-Private-Group-Id</code> (81) = <code>"120"</code>: el número de VLAN, <b>escrito como texto</b>, entre 1 y 4094.</li></ul><p>Los tres van juntos, siempre. Uno solo no le dice nada al switch. Y los tres tienen el byte de etiqueta que avisaba el diccionario con <code>has_tag</code>: sirve para agrupar atributos que hablan del mismo túnel cuando hay varios. Para una sola VLAN, la RFC pide que la etiqueta sea cero. En bytes, la VLAN de Rodrigo es esto:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">40 06 00 00 00 0d     Tunnel-Type: etiqueta 00, valor 13 (VLAN)</span>
+<span class="ln">41 06 00 00 00 06     Tunnel-Medium-Type: etiqueta 00, valor 6 (IEEE-802)</span>
+<span class="ln">51 05 31 32 30        Tunnel-Private-Group-Id: "120"</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>En <code>Tunnel-Private-Group-Id</code> el proyecto del curso omite la etiqueta, y la RFC lo permite: si el primer byte del valor es mayor que <code>1F</code>, no es una etiqueta sino el primer carácter. El <code>1</code> de <code>120</code> es <code>31</code>.</p></div><figure class="fig fig-flujo" id="04-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:740px" role="img" aria-label="Flujo de la VLAN dinámica de Rodrigo. Uno: Rodrigo enchufa la laptop y el puerto queda cerrado. Dos: la laptop se presenta. Tres: el switch SW-SEDE-1 pregunta a aaa-1. Cuatro: aaa-1 consulta al directorio: contraseña correcta, grupo noc. Cinco: aaa-1 responde Access-Accept con los tres atributos Tunnel, VLAN 120, el Filter-Id noc-gestion y el tiempo de sesión. Seis: el switch pone el puerto en la VLAN 120 y aplica el filtro. Siete: la laptop pide su dirección en la red del NOC. Si la VLAN 120 no existe en ese switch, el resultado depende de la marca.">
+  <defs>
+    <marker id="a42-fl-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a42-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a42-fl-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+  </defs>
+  <rect x="30" y="14" width="150" height="54" rx="10" class="caja"/><text x="105" y="38" text-anchor="middle" class="t t-b">Laptop de Rodrigo</text><text x="105" y="56" text-anchor="middle" class="t t-s t-m">grupo NOC</text>
+  <rect x="245" y="14" width="150" height="54" rx="10" class="c-tra"/><text x="320" y="38" text-anchor="middle" class="t t-b t-mono">SW-SEDE-1</text><text x="320" y="56" text-anchor="middle" class="t t-s">switch, piso 1</text>
+  <rect x="460" y="14" width="150" height="54" rx="10" class="c-apl"/><text x="535" y="38" text-anchor="middle" class="t t-b t-mono">aaa-1</text><text x="535" y="56" text-anchor="middle" class="t t-s">decide la VLAN</text>
+  <rect x="675" y="14" width="150" height="54" rx="10" class="c-red"/><text x="750" y="38" text-anchor="middle" class="t t-b">Directorio</text><text x="750" y="56" text-anchor="middle" class="t t-s">grupos</text>
+  <line x1="105" y1="68" x2="105" y2="520" class="vida"/><line x1="320" y1="68" x2="320" y2="520" class="vida"/><line x1="535" y1="68" x2="535" y2="520" class="vida"/><line x1="750" y1="68" x2="750" y2="520" class="vida"/>
+
+  <rect x="240" y="88" width="160" height="30" rx="6" class="caja" style="stroke-dasharray:4 3"/><text x="320" y="108" text-anchor="middle" class="t t-s">① puerto cerrado</text>
+  <line x1="105" y1="148" x2="318" y2="150" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#a42-fl-enl)"/><text x="116" y="140" class="t t-s">② «soy rodrigo» + credencial</text>
+  <line x1="320" y1="192" x2="533" y2="194" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a42-fl-apl)"/><text x="331" y="184" class="t t-s">③ <tspan class="t-b">Access-Request</tspan></text>
+  <line x1="535" y1="232" x2="748" y2="234" class="ln s-red" style="stroke-width:2.2" marker-end="url(#a42-fl-red)"/><text x="546" y="224" class="t t-s">④ ¿clave? ¿grupos?</text>
+  <line x1="750" y1="266" x2="537" y2="268" class="ln s-red" style="stroke-width:2" marker-end="url(#a42-fl-red)"/><text x="580" y="258" class="t t-s">correcta · grupo «noc»</text>
+  <line x1="535" y1="312" x2="322" y2="314" class="ln s-apl" style="stroke-width:2.6" marker-end="url(#a42-fl-apl)"/><text x="344" y="304" class="t t-s">⑤ <tspan class="t-b">Access-Accept</tspan></text>
+  <rect x="330" y="324" width="400" height="86" rx="8" class="caja"/>
+  <text x="342" y="344" class="t t-s t-mono">Tunnel-Type = VLAN</text><text x="342" y="360" class="t t-s t-mono">Tunnel-Medium-Type = IEEE-802</text><text x="342" y="376" class="t t-s t-mono">Tunnel-Private-Group-Id = "120"</text>
+  <text x="342" y="398" class="t t-s t-mono">Filter-Id = "noc-gestion" · Session-Timeout = 28800</text>
+  <rect x="210" y="424" width="220" height="34" rx="6" class="c-tra"/><text x="320" y="446" text-anchor="middle" class="t t-s">⑥ puerto en VLAN 120 + filtro</text>
+  <line x1="105" y1="490" x2="318" y2="492" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#a42-fl-enl)"/><text x="116" y="482" class="t t-s">⑦ pide su dirección: red del NOC</text>
+
+  <rect x="840" y="300" width="112" height="130" rx="8" class="caja" style="stroke:var(--warm)"/>
+  <text x="850" y="322" class="t t-s t-b" style="fill:var(--warm)">si la VLAN 120</text><text x="850" y="338" class="t t-s t-b" style="fill:var(--warm)">no existe en</text><text x="850" y="354" class="t t-s t-b" style="fill:var(--warm)">el switch:</text>
+  <text x="850" y="376" class="t t-s">rechaza, VLAN</text><text x="850" y="392" class="t t-s">por defecto o</text><text x="850" y="408" class="t t-s">sin red, según</text><text x="850" y="424" class="t t-s">la marca</text>
+  <text x="480" y="548" text-anchor="middle" class="t t-s t-m">La VLAN sigue a la persona: en cualquier puerto o punto de acceso de la sede, Rodrigo entra a la 120.</text>
+</svg></div><figcaption><b>La VLAN dinámica de Rodrigo.</b> Cuatro participantes: la laptop de Rodrigo, el switch <code>SW-SEDE-1</code>, <code>aaa-1</code> y el directorio; el tiempo corre hacia abajo. ① Rodrigo enchufa la laptop y el puerto queda cerrado: solo deja pasar la autenticación. ② La laptop se presenta. ③ El switch pregunta a <code>aaa-1</code> con un Access-Request. ④ <code>aaa-1</code> consulta al directorio: contraseña correcta, grupo «noc». ⑤ <code>aaa-1</code> responde Access-Accept con los tres atributos <code>Tunnel-*</code> (VLAN 120), <code>Filter-Id</code> <code>noc-gestion</code> y el tiempo de sesión. ⑥ El switch pone el puerto en la VLAN 120 y aplica el filtro. ⑦ La laptop pide su dirección y la recibe de la red del NOC. A la derecha, en naranja, lo que puede salir mal: si la VLAN 120 no existe en ese switch, el resultado depende de la marca.</figcaption></figure><div class="prose"><p>Hay un requisito que se olvida seguido: <b>la VLAN tiene que existir en el equipo</b>. El servidor puede decir «120», pero si el switch del tercer piso no tiene la VLAN 120 configurada, no puede poner el puerto en ella. Unos equipos rechazan la sesión, otros la dejan en una VLAN por defecto y otros registran el error y siguen. La VLAN dinámica centraliza la decisión, no la configuración de los switches.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>La misma persona, distintas puertas</h3></div><p>Vas a levantar el servidor RADIUS del proyecto del curso y pedirle acceso para la misma persona desde distintas puertas de la sede, y para un invitado por la red equivocada. Necesitas el proyecto descargado e instalado según su README. En una terminal, dentro de la carpeta del proyecto y con el entorno activado:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m radius.servidor --detalle</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En otra terminal, en la misma carpeta y con el entorno activado:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m radius.radclient auth rodrigo rodrigo-lab-2026 --nas SW-SEDE-1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth rodrigo rodrigo-lab-2026 --nas AP-SEDE-07 --ssid FibraEjemplo-Sede</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth rodrigo rodrigo-lab-2026 --nas RT-LAB-1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth mariela mariela-lab-2026 --nas AP-SEDE-07 --ssid FibraEjemplo-Sede</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth invitado-0412 bienvenido-0412 --nas AP-SEDE-07 --ssid FibraEjemplo-Sede</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En las dos primeras, busca los tres atributos <code>Tunnel-*</code> y el <code>Filter-Id</code>.</span></li><li><span>En la tercera, mira qué cambia cuando quien pregunta es un router y no un switch.</span></li><li><span>Compara la respuesta de Mariela, de finanzas, con la de Rodrigo.</span></li><li><span>En la última, lee el <code>Reply-Message</code> del rechazo.</span></li></ol><p><b>Qué observar:</b> Rodrigo recibe la VLAN 120 y el filtro <code>noc-gestion</code> en el switch y en el Wi-Fi: la VLAN sigue a la persona, no al escritorio. En el router no hay VLAN que valga: recibe <code>Service-Type = Administrative-User</code> y <code>W-Rol-Admin = operador</code>, el permiso para administrar el equipo. Mariela recibe la VLAN 110 y el filtro <code>empleados-basico</code>. El invitado es rechazado aunque su contraseña es correcta: su grupo solo entra por <code>FibraEjemplo-Invitados</code>, y fuera del horario de 7:00 a 20:00 el motivo del rechazo será la hora. La solución completa del capítulo se corre con <code>python -m cap04.solucion</code>.</p></div></section>
+<section><h2>El atributo 26: cada fabricante y sus subatributos</h2><div class="prose"><p>Los atributos estándar cubren lo que todos los equipos hacen igual. Pero cada fabricante tiene funciones propias que ninguna norma describe: un perfil de Wi-Fi con su calidad de servicio, un rol de administración con sus niveles, un límite de ancho de banda por usuario. Para eso, desde la primera RFC, RADIUS reservó una caja: el atributo 26, <b>Vendor-Specific</b> (específico del fabricante). Adentro, cada fabricante mete los suyos, los <b>VSA</b> (<i>Vendor-Specific Attributes</i>, atributos específicos del fabricante).</p><p>La caja tiene esta forma:</p><ul><li><b>Tipo</b> <code>26</code> y <b>largo</b> de toda la caja.</li><li><b>Número de fabricante</b> (<i>Vendor-Id</i>), 4 bytes: el número que la <b>IANA</b> (<i>Internet Assigned Numbers Authority</i>, autoridad de números asignados de Internet) le asignó en su registro de empresas, los <b>PEN</b> (<i>Private Enterprise Numbers</i>, números privados de empresa).</li><li>Adentro, uno o más <b>subatributos</b> con la forma que recomienda la norma: un byte de <b>tipo del fabricante</b> (<i>vendor type</i>), un byte de largo y el valor.</li></ul><p>En la sede de Fibra Ejemplo, los switches y los puntos de acceso son de la <b>marca W</b>, un fabricante <b>ficticio</b> del curso, con un número inventado, el 4000000003, que en hexadecimal es <code>ee 6b 28 03</code>. Su diccionario está en el proyecto, en <code>radius/datos/dictionary.marca_w</code>, y tiene la misma forma que el estándar con dos palabras clave más:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">VENDOR        Marca-W   4000000003</span>
+<span class="ln">BEGIN-VENDOR  Marca-W</span>
+<span class="ln">ATTRIBUTE     W-Perfil-Wifi        1   string</span>
+<span class="ln">ATTRIBUTE     W-ACL                2   string</span>
+<span class="ln">ATTRIBUTE     W-Rol-Admin          3   integer</span>
+<span class="ln">ATTRIBUTE     W-Perfil-Equipo      4   string</span>
+<span class="ln">ATTRIBUTE     W-Ancho-Banda-Kbps   5   integer</span>
+<span class="ln">END-VENDOR    Marca-W</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Con ese diccionario, los bytes <code>1a 10 ee 6b 28 03 01 0a 65 6d 70 6c 65 61 64 6f</code> se leen como <code>W-Perfil-Wifi = "empleado"</code>. Sin él, un programa solo puede decir «atributo 26, fabricante 4000000003, subatributo 1, ocho bytes», y ni siquiera sabe si esos ocho bytes son un texto o un número.</p></div><figure class="fig fig-esquema" id="04-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 360" style="min-width:740px" role="img" aria-label="Una caja 26 por dentro: 1a, tipo 26; 10, largo 16; ee 6b 28 03, el número de fabricante 4000000003; y el subatributo 01, subtipo 1; 0a, largo 10; y las ocho letras de empleado. La cuenta: 2 más 4 más 2 más 8 igual 16. Con el diccionario de la marca W se lee W-Perfil-Wifi igual a empleado; sin él, Vendor-4000000003-Attr-1 y bytes. El número de la marca W es inventado.">
+  <g class="t t-mono">
+    <rect x="30" y="40" width="50" height="48" class="c-apl"/><text x="55" y="69" text-anchor="middle" class="t-b">1a</text>
+    <rect x="80" y="40" width="50" height="48" class="c-red"/><text x="105" y="69" text-anchor="middle" class="t-b">10</text>
+    <rect x="130" y="40" width="200" height="48" class="c-enl"/><text x="230" y="69" text-anchor="middle" class="t-b">ee 6b 28 03</text>
+    <rect x="330" y="40" width="50" height="48" class="c-tra"/><text x="355" y="69" text-anchor="middle" class="t-b">01</text>
+    <rect x="380" y="40" width="50" height="48" class="c-tra" style="fill-opacity:.5"/><text x="405" y="69" text-anchor="middle" class="t-b">0a</text>
+    <rect x="430" y="40" width="400" height="48" class="caja"/><text x="630" y="69" text-anchor="middle">65 6d 70 6c 65 61 64 6f</text>
+  </g>
+  <path d="M330 30 h500" class="ln s-tra" style="stroke-width:2"/><text x="580" y="24" text-anchor="middle" class="t t-s k-tra t-b">subatributo del fabricante</text>
+  <g class="t t-s">
+    <text x="55" y="108" text-anchor="middle" class="k-apl t-b">tipo 26</text>
+    <text x="105" y="108" text-anchor="middle" class="k-red t-b">16 bytes</text>
+    <text x="230" y="108" text-anchor="middle" class="k-enl t-b">fabricante 4000000003</text>
+    <text x="355" y="108" text-anchor="middle" class="k-tra t-b">subtipo 1</text>
+    <text x="405" y="126" text-anchor="middle" class="k-tra">largo 10</text>
+    <text x="630" y="108" text-anchor="middle">«empleado» (8 letras)</text>
+  </g>
+  <text x="30" y="160" class="t t-s">la cuenta: 2 (tipo y largo) + 4 (fabricante) + 2 (subtipo y largo) + 8 (valor) = 16</text>
+
+  <rect x="30" y="190" width="430" height="80" rx="10" class="c-tra" style="fill-opacity:.55"/>
+  <text x="46" y="214" class="t t-xs t-b">CON EL DICCIONARIO DE LA MARCA W</text>
+  <text x="46" y="244" class="t t-b t-mono">W-Perfil-Wifi = "empleado"</text>
+  <rect x="500" y="190" width="430" height="80" rx="10" class="caja" style="stroke-dasharray:5 4"/>
+  <text x="516" y="214" class="t t-xs t-b t-m">SIN EL DICCIONARIO</text>
+  <text x="516" y="240" class="t t-s t-mono">Vendor-4000000003-Attr-1 =</text><text x="516" y="258" class="t t-s t-mono">65 6d 70 6c 65 61 64 6f (¿texto? ¿número?)</text>
+  <text x="30" y="306" class="t t-s t-m">Los números de fabricante reales los asigna la IANA (Cisco 9, Microsoft 311, Aruba 14823…).</text>
+  <text x="30" y="324" class="t t-s t-m">El 4000000003 de la marca W es inventado para el curso, como la marca.</text>
+  <text x="30" y="342" class="t t-s t-m">Todo el VSA cabe en 253 bytes: menos 4 del fabricante y 2 del subatributo, quedan 247 para el valor.</text>
+</svg></div><figcaption><b>Una caja 26 por dentro.</b> Una barra de bytes de izquierda a derecha: <code>1a</code> (tipo 26) y <code>10</code> (largo 16) en los colores de tipo y largo; <code>ee 6b 28 03</code>, el número de fabricante 4000000003, en otro color; y adentro el subatributo: <code>01</code> (subtipo 1), <code>0a</code> (largo 10) y las ocho letras de <code>empleado</code>. Debajo, la cuenta: 2 + 4 + 2 + 8 = 16. Abajo, dos lecturas de los mismos bytes: con el diccionario de la marca W, «W-Perfil-Wifi = empleado»; sin él, «Vendor-4000000003-Attr-1 = 65 6d 70 6c 65 61 64 6f». Abajo, una nota: los números de fabricante reales los asigna la IANA; el de la marca W es inventado.</figcaption></figure><div class="prose"><p>Los fabricantes reales tienen sus números y sus diccionarios públicos, y conviene reconocer algunos como ejemplos del mercado: Cisco (9) mete casi todo en un solo subatributo de texto, <code>Cisco-AVPair</code>, con pares «clave=valor» que solo entiende su equipo; Aruba (14823) define, entre otros, <code>Aruba-User-Role</code>, el rol que el controlador aplica al usuario; Microsoft (311) define los atributos que lleva MS-CHAPv2 dentro de RADIUS y las claves que deja EAP para cifrar el Wi-Fi. En la banda ancha, cada marca de BNG pide el plan del cliente con su propio VSA, y cómo se escribe un mismo plan para varias marcas es el tema del capítulo <a href="https://aaramirez.github.io/automatizacion-del-bng/04-diccionarios-y-vsa.html" target="_blank" rel="noopener">Diccionarios y VSA</a> de «Automatizar el BNG».</p><p>Hay dos sorpresas que conviene conocer. Algunos fabricantes <b>no siguen la forma recomendada</b> y usan dos o cuatro bytes para el subtipo; el diccionario lo declara con una opción <code>format=</code> en la línea <code>VENDOR</code>, y el programa que lee tiene que respetarla o leerá basura. Y el VSA, como todo atributo, cabe en 253 bytes: menos los 4 del número de fabricante y los 2 del subatributo, quedan 247 para el valor.</p></div><div class="lab" id="04-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Lee el diccionario</h3></div><p class="hint">Llega una respuesta de <code>aaa-1</code> con varias cajas 26 que se ven como bytes sin nombre. Carga el diccionario de la marca W, edítalo o escribe uno tú, y mira cómo cada caja se vuelve un nombre y un valor. Prueba con un número de fabricante equivocado, con un subtipo que no está en el diccionario o con un tipo de dato cambiado, y mira qué lee el programa.</p><style>
+[id="04-lab-2"] textarea{width:100%;box-sizing:border-box;min-height:190px;font:500 .8rem/1.45 var(--f-mono);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);resize:vertical}
+[id="04-lab-2"] .a4b-cajas{display:grid;gap:6px}
+[id="04-lab-2"] .a4b-caja{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)}
+[id="04-lab-2"] .a4b-caja.ok{border-color:var(--good);background:var(--good-soft)}
+[id="04-lab-2"] .a4b-caja.no{border-color:var(--warm);background:var(--warm-soft)}
+[id="04-lab-2"] .a4b-hex{font:500 .76rem/1.5 var(--f-mono);word-break:break-all;color:var(--ink)}
+[id="04-lab-2"] .a4b-hex .t{color:var(--c-apl);font-weight:700} [id="04-lab-2"] .a4b-hex .ven{color:var(--c-enl);font-weight:700} [id="04-lab-2"] .a4b-hex .st{color:var(--c-tra);font-weight:700}
+[id="04-lab-2"] .a4b-lect{font:600 .86rem var(--f-mono);color:var(--ink);word-break:break-word}
+[id="04-lab-2"] .a4b-lect small{display:block;font:500 .78rem var(--f-body);color:var(--muted)}
+@media (max-width:560px){[id="04-lab-2"] .a4b-caja{grid-template-columns:1fr}}
+</style>
+<div class="btns" role="group" aria-label="Diccionarios de ejemplo">
+  <button type="button" data-d="bien" aria-pressed="true">Diccionario de la marca W</button>
+  <button type="button" data-d="nada" aria-pressed="false">Sin diccionario</button>
+  <button type="button" data-d="num" aria-pressed="false">Número de fabricante equivocado</button>
+  <button type="button" data-d="tipo" aria-pressed="false">Un tipo de dato cambiado</button>
+  <button type="button" data-d="falta" aria-pressed="false">Le falta un subtipo</button>
+</div>
+<label class="hint" for="a4b-dic" style="display:block;margin:6px 0 2px">Diccionario que usa el programa (puedes editarlo):</label>
+<textarea id="a4b-dic" spellcheck="false" aria-describedby="a4b-ayuda"></textarea>
+<p class="hint" id="a4b-ayuda">Formato de FreeRADIUS: <code>VENDOR nombre número</code>, y entre <code>BEGIN-VENDOR</code> y <code>END-VENDOR</code>, líneas <code>ATTRIBUTE nombre subtipo tipo</code> (string, integer, ipaddr u octets).</p>
+<div class="a4b-cajas" id="a4b-cajas" aria-live="polite"></div>
+<div class="readout texto" id="a4b-out" aria-live="polite"></div>
+<p class="hint">La respuesta es la que recibe el punto de acceso para el invitado de la recepción, con cinco cajas 26: cuatro de la marca W (ficticia, número 4000000003) y una de Aruba (14823), un fabricante real cuyo diccionario público trae FreeRADIUS.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Diccionarios públicos de VLAN y de fabricantes de Wi-Fi</h3></div><p>Los diccionarios de FreeRADIUS, el servidor RADIUS de código abierto más usado, son archivos de texto públicos. Vas a buscar en ellos los atributos de la VLAN dinámica y algunos atributos de fabricantes de equipos de Wi-Fi y de red. Solo lees archivos públicos.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc2868 | Select-String 'Tunnel-Type|Tunnel-Medium|Private-Group'</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc3580 | Select-String 'VLAN'</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.aruba | Select-String 'VENDOR|User-Role|User-Vlan'</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.cisco | Select-String '^VENDOR|AVPair'</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc2868 | grep -E 'Tunnel-Type|Tunnel-Medium|Private-Group'</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc3580 | grep VLAN</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.aruba | grep -E 'VENDOR|User-Role|User-Vlan'</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.cisco | grep -E '^VENDOR|AVPair'</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera, anota el número y el tipo de cada atributo de túnel, y busca la marca que dice que llevan etiqueta.</span></li><li><span>En la segunda, busca el valor que la <a href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580</a> le agregó a <code>Tunnel-Type</code>.</span></li><li><span>En la tercera y la cuarta, anota el número de fabricante y los atributos que aparecen.</span></li></ol><p><b>Qué observar:</b> los tres atributos de túnel son el 64, el 65 y el 81, con la marca <code>has_tag</code>; el 81 es un <code>string</code>, por eso la VLAN viaja como texto. La <a href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580</a> solo agregó un valor, <code>VLAN</code> = 13, a un atributo que ya existía: así se resolvió la VLAN dinámica sin inventar atributos nuevos. Aruba es el fabricante 14823 y tiene un atributo para el rol y otros para la VLAN por número o por nombre: una forma propia de hacer lo mismo que los <code>Tunnel-*</code>. Cisco es el 9, y <code>Cisco-AVPair</code> es el subatributo 1, un texto que lleva adentro pares «clave=valor».</p></div></section>
+<section><h2>Los atributos extendidos y los que no caben en 253 bytes</h2><div class="prose"><p>El formato de atributo de RADIUS tiene dos límites que en los años noventa parecían lejanos: <b>255 tipos</b> posibles, porque el tipo es un byte, y <b>253 bytes</b> de valor, porque el largo también lo es. A comienzos de la década de 2010, el IETF calculó que los tipos estándar libres se acabarían en pocos años, y cada vez más usos necesitaban valores largos: certificados, listas, textos de políticas.</p><p>La <b><a href="https://www.rfc-editor.org/rfc/rfc6929" target="_blank" rel="noopener">RFC 6929</a></b>, de 2013, resolvió los dos problemas sin romper los equipos viejos. Tomó seis números de tipo que estaban reservados y los convirtió en puertas a espacios nuevos:</p><ul><li><b>241, 242, 243 y 244</b> son <b>atributos extendidos</b> (<i>Extended-Type</i>). Después del largo llevan un byte más, el <b>tipo extendido</b>, y recién después el valor. Así, cada uno de los cuatro abre 240 tipos nuevos disponibles. Se nombran con un punto: <code>241.1</code> es el tipo extendido 1 dentro del 241.</li><li><b>245 y 246</b> son <b>atributos extendidos largos</b> (<i>Long-Extended-Type</i>). Además del tipo extendido, llevan un byte de <b>banderas</b> cuyo primer bit, <b>M</b> (<i>More</i>, hay más), avisa que el valor sigue en el atributo siguiente. Encadenando varios, un valor puede medir mucho más que 253 bytes.</li><li>Dentro de cada uno, el tipo extendido <b>26</b> es una caja de fabricante nueva (<code>241.26</code>, <code>245.26</code>…), para los fabricantes que también necesitan más espacio o valores largos.</li></ul><p>La misma RFC agregó tipos de datos nuevos, como <code>tlv</code> (un atributo que lleva otros adentro, para agrupar) y <code>integer64</code> (enteros de 64 bits, para contadores que no deberían dar la vuelta).</p></div><figure class="fig fig-esquema" id="04-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 430" style="min-width:740px" role="img" aria-label="Tres formas de atributo. El clásico: tipo, largo y valor de hasta 253 bytes; 255 tipos. El extendido 241: tipo 241, largo, un byte de tipo extendido y el valor de hasta 252 bytes; se nombra 241 punto N; 240 tipos más por cada uno de los cuatro extendidos. El extendido largo 245: tipo 245, largo, tipo extendido, un byte de banderas con el bit M encendido y un pedazo del valor, seguido de otro atributo 245 que continúa el valor con el bit M apagado.">
+  <text x="30" y="30" class="t t-xs t-b t-m">CLÁSICO (RFC 2865)</text>
+  <g class="t t-s t-mono">
+    <rect x="30" y="40" width="60" height="40" class="c-apl"/><text x="60" y="65" text-anchor="middle">tipo</text>
+    <rect x="90" y="40" width="60" height="40" class="c-red"/><text x="120" y="65" text-anchor="middle">largo</text>
+    <rect x="150" y="40" width="420" height="40" class="caja"/><text x="360" y="65" text-anchor="middle">valor · hasta 253 bytes</text>
+  </g>
+  <text x="600" y="58" class="t t-s">255 tipos en total</text><text x="600" y="74" class="t t-s t-m">casi agotados hacia 2013</text>
+
+  <text x="30" y="128" class="t t-xs t-b t-m">EXTENDIDO (RFC 6929): TIPOS 241 A 244</text>
+  <g class="t t-s t-mono">
+    <rect x="30" y="138" width="60" height="40" class="c-apl"/><text x="60" y="163" text-anchor="middle">241</text>
+    <rect x="90" y="138" width="60" height="40" class="c-red"/><text x="120" y="163" text-anchor="middle">largo</text>
+    <rect x="150" y="138" width="80" height="40" class="c-tra"/><text x="190" y="163" text-anchor="middle">ext. N</text>
+    <rect x="230" y="138" width="340" height="40" class="caja"/><text x="400" y="163" text-anchor="middle">valor · hasta 252 bytes</text>
+  </g>
+  <text x="600" y="156" class="t t-s">se nombra <tspan class="t-mono t-b">241.N</tspan></text><text x="600" y="172" class="t t-s t-m">240 tipos más en cada uno; el 26 adentro es de fabricante</text>
+
+  <text x="30" y="226" class="t t-xs t-b t-m">EXTENDIDO LARGO (RFC 6929): TIPOS 245 Y 246</text>
+  <g class="t t-s t-mono">
+    <rect x="30" y="236" width="60" height="40" class="c-apl"/><text x="60" y="261" text-anchor="middle">245</text>
+    <rect x="90" y="236" width="60" height="40" class="c-red"/><text x="120" y="261" text-anchor="middle">largo</text>
+    <rect x="150" y="236" width="80" height="40" class="c-tra"/><text x="190" y="261" text-anchor="middle">ext. N</text>
+    <rect x="230" y="236" width="70" height="40" class="c-enl"/><text x="265" y="261" text-anchor="middle">M=1</text>
+    <rect x="300" y="236" width="270" height="40" class="caja"/><text x="435" y="261" text-anchor="middle">primer pedazo del valor</text>
+
+    <rect x="30" y="290" width="60" height="40" class="c-apl"/><text x="60" y="315" text-anchor="middle">245</text>
+    <rect x="90" y="290" width="60" height="40" class="c-red"/><text x="120" y="315" text-anchor="middle">largo</text>
+    <rect x="150" y="290" width="80" height="40" class="c-tra"/><text x="190" y="315" text-anchor="middle">ext. N</text>
+    <rect x="230" y="290" width="70" height="40" class="c-enl" style="fill-opacity:.4"/><text x="265" y="315" text-anchor="middle">M=0</text>
+    <rect x="300" y="290" width="160" height="40" class="caja"/><text x="380" y="315" text-anchor="middle">el resto</text>
+  </g>
+  <path d="M575 256 C 620 256, 620 310, 465 310" class="ln" style="stroke-width:1.6;stroke-dasharray:4 3"/>
+  <text x="640" y="268" class="t t-s">bit M (More): «el valor sigue</text><text x="640" y="284" class="t t-s">en el atributo siguiente»</text>
+  <text x="640" y="316" class="t t-s t-m">encadenados, superan los 253 bytes</text>
+
+  <rect x="30" y="360" width="900" height="54" rx="10" class="caja"/>
+  <text x="46" y="384" class="t t-s">Un equipo que no conoce la RFC 6929 lee el tipo 241 o 245, lee el largo y lo salta, como a cualquier atributo desconocido.</text>
+  <text x="46" y="402" class="t t-s t-m">Por eso la extensión no rompió nada, y por eso todavía muchos equipos en uso no los aplican.</text>
+</svg></div><figcaption><b>Tres formas de atributo, de la más vieja a la más nueva.</b> Tres barras de bytes, una debajo de otra. Arriba, el atributo clásico: tipo, largo y valor de hasta 253 bytes. En el medio, el extendido (241): tipo 241, largo, un byte de tipo extendido y el valor, de hasta 252 bytes; se nombra <code>241.N</code>. Abajo, el extendido largo (245): tipo 245, largo, tipo extendido, un byte de banderas con el bit M encendido y un pedazo del valor, seguido de otro atributo 245 igual que continúa el valor, este con el bit M apagado porque es el último. A la derecha de cada barra, cuántos tipos ofrece: 255 en el clásico; 240 más por cada uno de los cuatro extendidos y de los dos largos.</figcaption></figure><div class="prose"><p>¿Qué hace un equipo viejo, que no conoce la <a href="https://www.rfc-editor.org/rfc/rfc6929" target="_blank" rel="noopener">RFC 6929</a>, cuando recibe un atributo 241? Lo mismo que con cualquier tipo desconocido: lee su largo y lo salta. Por eso la extensión fue posible. Y por eso los atributos extendidos todavía son raros en la práctica: un servidor puede mandarlos, pero muchos equipos de red en uso no los entienden, y los ignoran.</p></div></section>
+<section><h2>Políticas: dónde, cuándo y con qué equipo</h2><div class="prose"><p>Hasta aquí, el servidor decidía con un solo dato: el grupo de la persona. Las cuatro escenas de Rodrigo del comienzo muestran que eso no alcanza. Una <b>política</b> (<i>policy</i>) es la regla que combina varios datos del pedido para decidir qué atributos van en la respuesta, o si va un rechazo. Los datos más usados son cuatro:</p><ul><li><b>Quién</b>: el usuario y sus grupos en el directorio.</li><li><b>Dónde</b>: qué equipo pregunta (<code>NAS-Identifier</code>, <code>NAS-IP-Address</code>), qué clase de puerta es (<code>NAS-Port-Type</code>) y, en Wi-Fi, por qué red (el final de <code>Called-Station-Id</code>).</li><li><b>Cuándo</b>: la hora y el día. Los invitados de la sede, por ejemplo, solo entran de 7:00 a 20:00.</li><li><b>Con qué</b>: qué equipo usa la persona, según su certificado (de la empresa o no), su dirección física o lo que el switch observó de él (el capítulo <a href="10-ochocientos-dos-uno-x.html">802.1X</a> llama <b>perfilado</b> a eso).</li></ul><p>Con esos cuatro datos, la política de Fibra Ejemplo para Rodrigo queda así:</p><div class="tbl"><table><thead><tr><th>Dónde se conecta</th><th>Quién pregunta</th><th>Lo que recibe</th></tr></thead><tbody><tr><td>Puerto del switch o Wi-Fi de la sede</td><td><code>SW-SEDE-1</code>, <code>AP-SEDE-07</code></td><td>VLAN 120, filtro <code>noc-gestion</code>, sesión de 8 horas</td></tr><tr><td>VPN desde la calle</td><td><code>VPN-1</code></td><td>Contraseña más segundo factor; direcciones del grupo <code>vpn-noc</code> y el filtro <code>vpn-noc</code></td></tr><tr><td>Consola de un router por RADIUS</td><td><code>RT-LAB-1</code></td><td><code>Service-Type = Administrative-User</code> y <code>W-Rol-Admin = operador</code></td></tr><tr><td>Wi-Fi de invitados</td><td><code>AP-SEDE-07</code> con <code>FibraEjemplo-Invitados</code></td><td>Rechazo: no es un invitado</td></tr></tbody></table></div></div><figure class="fig fig-esquema" id="04-diagrama-5"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:760px" role="img" aria-label="Árbol de decisión de la política. El pedido trae usuario, equipo que pregunta, clase de puerta, red y hora. Primero: ¿contraseña correcta? Si no, rechazo. Después: ¿qué puerta es? Cuatro ramas. Wi-Fi o switch: ¿es la red de su grupo? ¿está en su horario? Si sí, VLAN y filtro. VPN: ¿su grupo tiene VPN? Si sí, segundo factor, grupo de direcciones y filtro de VPN. Consola de un equipo: ¿su grupo administra equipos? Si sí, Service-Type administrativo y rol. Wi-Fi público: tiempo y ancho de banda. Los rechazos, en naranja.">
+  <defs>
+    <marker id="a45-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a45-fl-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+  </defs>
+  <rect x="10" y="200" width="150" height="120" rx="10" class="caja"/>
+  <text x="22" y="224" class="t t-b">El pedido</text>
+  <text x="22" y="246" class="t t-s">quién (usuario)</text><text x="22" y="264" class="t t-s">qué equipo pregunta</text><text x="22" y="282" class="t t-s">clase de puerta y red</text><text x="22" y="300" class="t t-s">hora</text>
+  <line x1="160" y1="260" x2="196" y2="260" class="ln" style="stroke-width:1.6" marker-end="url(#a45-fl)"/>
+  <rect x="200" y="232" width="130" height="56" rx="28" class="c-apl"/><text x="265" y="256" text-anchor="middle" class="t t-s t-b">¿contraseña</text><text x="265" y="272" text-anchor="middle" class="t t-s t-b">correcta?</text>
+  <line x1="265" y1="288" x2="265" y2="360" class="ln" style="stroke:var(--warm);stroke-width:1.6" marker-end="url(#a45-fl-w)"/><text x="272" y="330" class="t t-s" style="fill:var(--warm)">no</text>
+  <rect x="210" y="364" width="110" height="34" rx="6" class="caja" style="stroke:var(--warm)"/><text x="265" y="386" text-anchor="middle" class="t t-s t-b" style="fill:var(--warm)">Access-Reject</text>
+  <line x1="330" y1="260" x2="366" y2="260" class="ln" style="stroke-width:1.6" marker-end="url(#a45-fl)"/><text x="336" y="252" class="t t-s">sí</text>
+  <rect x="370" y="232" width="110" height="56" rx="28" class="c-tra"/><text x="425" y="256" text-anchor="middle" class="t t-s t-b">¿qué</text><text x="425" y="272" text-anchor="middle" class="t t-s t-b">puerta?</text>
+
+  
+  <path d="M480 260 C 510 260, 510 70, 540 70" class="ln" style="stroke-width:1.6" marker-end="url(#a45-fl)"/>
+  <path d="M480 260 C 510 260, 510 200, 540 200" class="ln" style="stroke-width:1.6" marker-end="url(#a45-fl)"/>
+  <path d="M480 260 C 510 260, 510 320, 540 320" class="ln" style="stroke-width:1.6" marker-end="url(#a45-fl)"/>
+  <path d="M480 260 C 510 260, 510 440, 540 440" class="ln" style="stroke-width:1.6" marker-end="url(#a45-fl)"/>
+
+  
+  <text x="544" y="40" class="t t-xs t-b t-m">WI-FI O SWITCH DE LA SEDE</text>
+  <rect x="544" y="50" width="120" height="40" rx="20" class="caja"/><text x="604" y="67" text-anchor="middle" class="t t-s">¿red de</text><text x="604" y="82" text-anchor="middle" class="t t-s">su grupo?</text>
+  <line x1="664" y1="70" x2="686" y2="70" class="ln" style="stroke-width:1.4" marker-end="url(#a45-fl)"/>
+  <rect x="690" y="50" width="100" height="40" rx="20" class="caja"/><text x="740" y="67" text-anchor="middle" class="t t-s">¿en su</text><text x="740" y="82" text-anchor="middle" class="t t-s">horario?</text>
+  <line x1="790" y1="70" x2="806" y2="70" class="ln" style="stroke-width:1.4" marker-end="url(#a45-fl)"/>
+  <rect x="810" y="50" width="140" height="40" rx="8" class="c-red"/><text x="880" y="67" text-anchor="middle" class="t t-s t-b">VLAN + filtro</text><text x="880" y="82" text-anchor="middle" class="t t-s">+ tiempo</text>
+  <text x="604" y="110" text-anchor="middle" class="t t-s" style="fill:var(--warm)">no: rechazo</text><text x="740" y="110" text-anchor="middle" class="t t-s" style="fill:var(--warm)">no: rechazo</text>
+
+  
+  <text x="544" y="170" class="t t-xs t-b t-m">VPN</text>
+  <rect x="544" y="180" width="140" height="40" rx="20" class="caja"/><text x="614" y="197" text-anchor="middle" class="t t-s">¿su grupo</text><text x="614" y="212" text-anchor="middle" class="t t-s">tiene VPN?</text>
+  <line x1="684" y1="200" x2="706" y2="200" class="ln" style="stroke-width:1.4" marker-end="url(#a45-fl)"/>
+  <rect x="710" y="180" width="240" height="40" rx="8" class="c-red"/><text x="830" y="197" text-anchor="middle" class="t t-s t-b">2.º factor, luego</text><text x="830" y="212" text-anchor="middle" class="t t-s">grupo de direcciones + filtro VPN</text>
+  <text x="614" y="240" text-anchor="middle" class="t t-s" style="fill:var(--warm)">no: rechazo</text>
+
+  
+  <text x="544" y="290" class="t t-xs t-b t-m">CONSOLA DE UN EQUIPO</text>
+  <rect x="544" y="300" width="140" height="40" rx="20" class="caja"/><text x="614" y="317" text-anchor="middle" class="t t-s">¿administra</text><text x="614" y="332" text-anchor="middle" class="t t-s">equipos?</text>
+  <line x1="684" y1="320" x2="706" y2="320" class="ln" style="stroke-width:1.4" marker-end="url(#a45-fl)"/>
+  <rect x="710" y="300" width="240" height="40" rx="8" class="c-red"/><text x="830" y="317" text-anchor="middle" class="t t-s t-b">Administrative-User</text><text x="830" y="332" text-anchor="middle" class="t t-s">+ rol (lectura, operador…)</text>
+  <text x="614" y="360" text-anchor="middle" class="t t-s" style="fill:var(--warm)">no: rechazo</text>
+
+  
+  <text x="544" y="410" class="t t-xs t-b t-m">WI-FI PÚBLICO</text>
+  <rect x="544" y="420" width="406" height="40" rx="8" class="c-red"/><text x="747" y="437" text-anchor="middle" class="t t-s t-b">tiempo y ancho de banda</text><text x="747" y="452" text-anchor="middle" class="t t-s">nada de la red interna</text>
+
+  <text x="10" y="500" class="t t-s t-m">Ante la duda, el permiso más chico: un pedido de una puerta que la política no reconoce recibe un rechazo, nunca la red del NOC.</text>
+</svg></div><figcaption><b>Cómo decide la política.</b> Un árbol de decisión de izquierda a derecha. A la izquierda, el pedido con sus datos: usuario, equipo que pregunta, clase de puerta, red y hora. Primer nivel: ¿la contraseña es correcta? Si no, rechazo. Segundo nivel: ¿qué puerta es? Cuatro ramas: Wi-Fi o switch, VPN, consola de un equipo y Wi-Fi público. En la rama Wi-Fi, dos preguntas más: ¿es la red que le corresponde a su grupo? y ¿está dentro de su horario? Al final de cada rama, la respuesta en atributos, con colores: VLAN y filtro; grupo de direcciones y filtro de VPN; rol de administración; tiempo y ancho de banda. Los rechazos, en naranja, debajo de cada pregunta que puede fallar.</figcaption></figure><div class="prose"><p>Dos consejos de diseño que valen para cualquier servidor. El primero: <b>la política vive en un solo lugar</b>. Si una parte de las reglas está en el servidor y otra en la configuración de cada switch, nadie sabe de verdad qué puede hacer Rodrigo. El segundo: <b>ante la duda, el permiso más chico</b>. Si un pedido llega de un equipo que el servidor no reconoce como de ninguna puerta conocida, la respuesta debería ser un rechazo o la red de invitados, nunca la red del NOC.</p><p>Arma tú las respuestas.</p></div><div class="lab" id="04-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Arma la respuesta</h3></div><p class="hint">Elige un empleado de Fibra Ejemplo (de ventas, del NOC, de TI o un invitado), el lugar desde donde se conecta y la hora. Agrega o quita atributos del Access-Accept y mira a qué VLAN entra, qué sistemas puede alcanzar y cuánto dura su sesión. Prueba a mandar una VLAN que el switch no tiene o un filtro con un nombre que no existe, y mira qué pasa según cómo se comporte el equipo.</p><style>
+[id="04-lab-1"] svg{min-width:560px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="04-lab-1"] svg .a4a-c{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="04-lab-1"] svg .a4a-c.on{fill:var(--good-soft);stroke:var(--good);stroke-width:2}
+[id="04-lab-1"] svg .a4a-c.mal{fill:var(--warm-soft);stroke:var(--warm);stroke-width:2}
+[id="04-lab-1"] svg .a4a-v{fill:var(--c-tra-s);stroke:var(--c-tra);stroke-width:2}
+[id="04-lab-1"] svg .a4a-v.no{fill:var(--warm-soft);stroke:var(--warm)}
+[id="04-lab-1"] svg .a4a-t{fill:var(--ink);font-size:13px;font-weight:700}
+[id="04-lab-1"] svg .a4a-s{fill:var(--muted);font-size:11.5px}
+[id="04-lab-1"] svg .a4a-ln{stroke:var(--line);stroke-width:1.5;fill:none}
+[id="04-lab-1"] svg .a4a-ln.on{stroke:var(--good);stroke-width:2.6}
+[id="04-lab-1"] svg .a4a-ln.mal{stroke:var(--warm);stroke-width:2.6}
+[id="04-lab-1"] .a4a-attrs{display:flex;flex-wrap:wrap;gap:6px 14px;font:500 .86rem var(--f-display)}
+[id="04-lab-1"] .a4a-attrs label{display:flex;gap:6px;align-items:center}
+[id="04-lab-1"] .a4a-acc{font:500 .8rem/1.5 var(--f-mono);white-space:pre;margin:0;padding:8px 10px;border-radius:8px;background:var(--paper);border:1px solid var(--line);overflow-x:auto;color:var(--ink)}
+</style>
+<div class="opciones">
+  <label>Quién se conecta
+    <select id="a4a-u">
+      <option value="andres">Andrés · ventas</option>
+      <option value="mariela">Mariela · finanzas</option>
+      <option value="rodrigo" selected>Rodrigo · NOC</option>
+      <option value="graciela">Graciela · TI</option>
+      <option value="invitado">invitado-0412 · invitados</option>
+    </select></label>
+  <label>Desde dónde
+    <select id="a4a-l">
+      <option value="sw">Puerto del switch SW-SEDE-1</option>
+      <option value="sede" selected>Wi-Fi FibraEjemplo-Sede (AP-SEDE-07)</option>
+      <option value="inv">Wi-Fi FibraEjemplo-Invitados (AP-SEDE-07)</option>
+      <option value="vpn">VPN desde la calle (VPN-1)</option>
+    </select></label>
+  <label>Si el equipo no puede cumplir algo
+    <select id="a4a-q">
+      <option value="def">sigue con su valor por defecto</option>
+      <option value="rech">rechaza la sesión</option>
+    </select></label>
+</div>
+<div class="ctls"><label class="ctl">Hora <output id="a4a-hv">10:00</output><input type="range" id="a4a-h" min="0" max="23" step="1" value="10" aria-label="Hora del día"></label></div>
+<div class="btns"><button type="button" id="a4a-pol" class="primary">Respuesta según la política</button></div>
+<fieldset class="a4a-attrs" id="a4a-attrs" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><legend class="hint" style="padding:0 4px">Atributos del Access-Accept</legend>
+  <label><input type="checkbox" id="a4a-kvlan" checked> VLAN (los tres <code>Tunnel-*</code>)</label>
+  <label><input type="checkbox" id="a4a-kfil" checked> <code>Filter-Id</code></label>
+  <label><input type="checkbox" id="a4a-kst" checked> <code>Session-Timeout</code></label>
+  <label><input type="checkbox" id="a4a-kbw"> <code>W-Ancho-Banda-Kbps</code></label>
+  <label><input type="checkbox" id="a4a-kvno"> VLAN 150, que el switch no tiene</label>
+  <label><input type="checkbox" id="a4a-kfno"> filtro con un nombre que no existe</label>
+</fieldset>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a4a-svg" viewBox="0 0 700 300" role="img" aria-label="La persona entra a una VLAN y desde ella alcanza o no cada sistema de la sede"></svg></div>
+<pre class="a4a-acc" id="a4a-acc" aria-label="Respuesta que manda el servidor"></pre>
+<div class="readout texto" id="a4a-out" aria-live="polite"></div>
+<p class="hint">Los grupos, VLAN y filtros son los del proyecto del curso (<code>radius/datos/sede.toml</code>). Sin VLAN en la respuesta, el puerto queda en su VLAN por defecto, que en la sede es la 110.</p></div></section>
+<section><h2>Cuando el equipo ignora lo que no entiende</h2><div class="prose"><p>La tolerancia del formato TLV, que permite saltar un atributo desconocido, tiene una cara peligrosa: <b>el equipo puede ignorar en silencio un atributo importante</b>, y el servidor no se entera.</p><p>La <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> dice que un cliente «puede ignorar» los atributos de tipo desconocido. La <a href="https://www.rfc-editor.org/rfc/rfc5080" target="_blank" rel="noopener">RFC 5080</a> corrigió el tiro con una distinción: si un Access-Accept trae un atributo estándar que el equipo no conoce, lo prudente es tratarlo como un rechazo, porque podría ser una condición del servicio que el equipo no sabe cumplir; si trae un atributo de fabricante desconocido, lo normal es ignorarlo. Y si el atributo que el equipo no puede cumplir es el <code>Service-Type</code>, la <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> es tajante: debe tratar la respuesta como un rechazo. En la práctica, muchos equipos ignoran todo lo que no entienden, porque así venían de fábrica, y algunos permiten elegir.</p><p>Tres situaciones típicas en una red como la de la sede:</p><ul><li><b>Un VSA de otra marca.</b> Fibra Ejemplo compra un punto de acceso de otro fabricante y lo agrega al Wi-Fi. El servidor le sigue mandando <code>W-Ancho-Banda-Kbps = 10000</code> a los invitados. El equipo nuevo no conoce la marca W, ignora el atributo, y los invitados navegan sin límite. Nadie ve un error: la sesión funciona.</li><li><b>Una VLAN que no existe.</b> El servidor manda la VLAN 120 a un switch recién instalado en el que nadie creó esa VLAN. Según la marca, el switch rechaza la sesión, la deja en su VLAN por defecto o la deja sin red.</li><li><b>Un filtro con un nombre nuevo.</b> Seguridad crea en el servidor el filtro <code>noc-gestion-v2</code>, pero lo configura solo en la mitad de los switches. En la otra mitad, el <code>Filter-Id</code> no existe.</li></ul><p>La regla que se desprende es simple, aunque cueste aplicarla: <b>antes de confiar en un atributo, probarlo en cada modelo de equipo que lo va a recibir</b>. Mirar en el equipo, después de la autenticación, qué VLAN, qué filtro y qué límites aplicó de verdad, y no lo que el servidor cree haber mandado. Un servidor que responde bien no garantiza una red que obedece bien.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de la región migró el Wi-Fi corporativo de una marca de puntos de acceso a otra en un fin de semana. El lunes, todo parecía funcionar: los empleados se conectaban y navegaban. Dos semanas después, una auditoría encontró que los invitados de la recepción podían alcanzar la red de impresoras y algunos servidores internos. El servidor RADIUS seguía mandando, como siempre, el rol de invitado en un atributo de fabricante de la marca vieja, y los equipos nuevos lo ignoraban sin decir nada; la VLAN, que viajaba en los atributos estándar, sí se aplicaba, pero la VLAN de invitados no tenía filtros propios porque siempre se había confiado en el rol. La corrección tuvo dos partes: traducir la política al diccionario de la marca nueva y, sobre todo, agregar a las pruebas de cada cambio una verificación en el propio equipo de lo que aplicó a cada perfil. La lección: el silencio de un equipo ante un atributo desconocido no es una confirmación.</p></div><div class="ml"><b>En la práctica</b><p>Cuando alguien dice «me conecté pero no me abre tal sistema», la respuesta está casi siempre en los atributos. Primero, en el registro del servidor: qué VLAN, qué filtro y qué rol le mandó a esa persona, y por qué regla de la política. Después, en el equipo de red: qué aplicó de verdad. Si los dos coinciden, el problema es la regla (la persona está en un grupo que no tiene ese permiso); si no coinciden, el problema es el equipo (una VLAN que no existe, un filtro con otro nombre, un atributo que no entiende).</p></div><div class="prose"><p>La frase que Irene escribió en la primera página de la política del Wi-Fi resume el capítulo: <b>la autorización viaja como atributos en la respuesta: el servidor decide y el equipo de red solo obedece lo que entiende.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué cuatro datos dice un diccionario de RADIUS sobre cada atributo, y para qué sirven las líneas <code>VALUE</code>?</summary><p>La palabra clave <code>ATTRIBUTE</code>, el nombre, el número y el tipo de dato (más marcas como <code>encrypt=1</code> o <code>has_tag</code>). Las líneas <code>VALUE</code> ponen nombre a los valores de un atributo entero, como <code>Tunnel-Type = VLAN</code>, que viaja como 13.</p></details><details><summary>¿Qué tres atributos asignan una VLAN según la <a href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580</a>, y por qué no basta con mandar uno?</summary><p><code>Tunnel-Type = VLAN</code> (13), <code>Tunnel-Medium-Type = IEEE-802</code> (6) y <code>Tunnel-Private-Group-Id</code> con el número de VLAN como texto. Van siempre juntos: cada uno solo no dice que se trata de una VLAN en una red Ethernet o Wi-Fi.</p></details><details><summary>El servidor manda <code>Filter-Id = "empleados-basico"</code>. ¿Qué tiene que pasar en el punto de acceso para que funcione?</summary><p>Tiene que existir en su configuración un filtro con ese nombre: el servidor manda el nombre, no las reglas.</p></details><details><summary>Una caja 26 empieza con <code>1a 0c ee 6b 28 03 05 06</code>. ¿Qué fabricante es, qué subatributo y cuántos bytes mide su valor?</summary><p>Número de fabricante 0xee6b2803 = 4000000003, la marca W ficticia; subtipo 5 (<code>W-Ancho-Banda-Kbps</code>); largo del subatributo 6, así que el valor mide 4 bytes, un entero.</p></details><details><summary>¿Qué problema resolvieron los atributos extendidos de la <a href="https://www.rfc-editor.org/rfc/rfc6929" target="_blank" rel="noopener">RFC 6929</a> y cómo pueden convivir con equipos que no los conocen?</summary><p>Que se acababan los 255 tipos y que los valores no podían pasar de 253 bytes. Usan tipos reservados (241 a 246) con un byte de tipo extendido y, en los largos, un bit para encadenar; un equipo viejo los salta por su largo como a cualquier atributo desconocido.</p></details><details><summary>Rodrigo entra al Wi-Fi de la sede y a la consola de un router con el mismo usuario. ¿Por qué recibe respuestas distintas?</summary><p>Porque la política mira, además de quién es, qué equipo pregunta y qué clase de puerta es: al Wi-Fi le responde con VLAN y filtro; al router, con <code>Service-Type = Administrative-User</code> y un rol de administración.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el etiquetado 802.1Q y cuántos bits tiene el identificador de VLAN en una trama Ethernet?<small>Pista: busca «IEEE 802.1Q VLAN tag 12 bits».</small></li><li>¿Qué es una lista de control de acceso (ACL) descargable y en qué se diferencia de un <code>Filter-Id</code>?<small>Pista: busca «downloadable ACL RADIUS».</small></li><li>¿Cómo pide una empresa su número de fabricante (PEN) a la IANA y cuántos hay asignados hoy?<small>Pista: busca «IANA Private Enterprise Number request».</small></li><li>¿Qué significa el par <code>shell:priv-lvl=15</code> de <code>Cisco-AVPair</code> y qué son los niveles de privilegio de un router?<small>Pista: busca «Cisco privilege level 15 RADIUS».</small></li><li>¿Qué diferencia hay entre el control de acceso basado en roles (RBAC) y el basado en atributos (ABAC)?<small>Pista: busca «RBAC vs ABAC».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580: IEEE 802.1X y RADIUS, con la VLAN dinámica (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc6929" target="_blank" rel="noopener">RFC 6929: RADIUS Protocol Extensions, los atributos extendidos (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc8044" target="_blank" rel="noopener">RFC 8044: tipos de datos de RADIUS (inglés) <small>norma</small></a><a class="vid" href="https://github.com/FreeRADIUS/freeradius-server/tree/v3.2.x/share" target="_blank" rel="noopener">Diccionarios de FreeRADIUS en GitHub (inglés) <small>referencia</small></a><a class="vid" href="https://aaramirez.github.io/automatizacion-del-bng/04-diccionarios-y-vsa.html" target="_blank" rel="noopener">Automatizar el BNG, capítulo «Diccionarios y VSA»: el mismo mecanismo con los planes de banda ancha <small>lectura</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const HEX='022a0079a48928a8f29b0687127c3f103377093e40060000000d41060000000651053930301b06000038401a10ee6b2803010a696e76697461646f1a15ee6b2803020f736f6c6f2d696e7465726e65741a0cee6b28030506000027101a10ee6b2803040a74656c65666f6e6f1a0d000039e701076775657374';
+  const B=HEX.match(/../g).map(x=>parseInt(x,16));
+  const BASE='VENDOR        Marca-W   4000000003\nBEGIN-VENDOR  Marca-W\nATTRIBUTE     W-Perfil-Wifi        1   string\nATTRIBUTE     W-ACL                2   string\nATTRIBUTE     W-Rol-Admin          3   integer\nATTRIBUTE     W-Perfil-Equipo      4   string\nATTRIBUTE     W-Ancho-Banda-Kbps   5   integer\nEND-VENDOR    Marca-W\n';
+  const D={bien:BASE,nada:'',num:BASE.replace('4000000003','4000000001'),tipo:BASE.replace('W-Ancho-Banda-Kbps   5   integer','W-Ancho-Banda-Kbps   5   string'),falta:BASE.replace('ATTRIBUTE     W-Perfil-Equipo      4   string\n','')};
+  const h2=n=>n.toString(16).padStart(2,'0');
+  function parsear(txt){const v={};let actual=null;const err=[];
+    txt.split('\n').forEach((l,k)=>{const c=l.replace(/#.*/,'').trim().split(/\s+/);if(!c[0])return;
+      if(c[0]==='VENDOR'){const n=parseInt(c[2],10);if(isNaN(n))err.push('línea '+(k+1)+': número de fabricante inválido');else v[n]={nombre:c[1],attrs:{}};v._ult=n;}
+      else if(c[0]==='BEGIN-VENDOR'){actual=Object.keys(v).find(n=>n!=='_ult'&&v[n].nombre===c[1]);if(actual===undefined)err.push('línea '+(k+1)+': BEGIN-VENDOR de un fabricante no declarado');}
+      else if(c[0]==='END-VENDOR')actual=null;
+      else if(c[0]==='ATTRIBUTE'){if(actual===undefined||actual===null){err.push('línea '+(k+1)+': ATTRIBUTE fuera de BEGIN-VENDOR');return;}v[actual].attrs[parseInt(c[2],10)]={nombre:c[1],tipo:(c[3]||'octets').toLowerCase()};}
+    });delete v._ult;return {v,err};}
+  function cajas(){const L=[];let i=20;while(i<B.length){const t=B[i],l=B[i+1];if(t===26)L.push(B.slice(i,i+l));i+=l;}return L;}
+  function leer(val,tipo){
+    if(tipo==='integer'){if(val.length!==4)return {txt:'(un integer debe medir 4 bytes; mide '+val.length+')',mal:1};return {txt:String(val.reduce((a,b)=>a*256+b,0))};}
+    if(tipo==='ipaddr')return val.length===4?{txt:val.join('.')}:{txt:'(no son 4 bytes)',mal:1};
+    if(tipo==='string'){const s=String.fromCharCode.apply(null,val);const raro=/[^\x20-\x7e]/.test(s);return {txt:raro?'«'+s.replace(/[^\x20-\x7e]/g,'·')+'» (bytes no imprimibles: ¿es de verdad texto?)':'«'+s+'»',mal:raro};}
+    return {txt:val.map(h2).join(' ')};
+  }
+  function calc(){
+    const {v,err}=parsear($('#a4b-dic').value);let html='',ok=0,mal=0;
+    cajas().forEach(c=>{const ven=c.slice(2,6).reduce((a,b)=>a*256+b,0),st=c[6],sl=c[7],val=c.slice(8,8+sl-2);
+      const hex='<span class="t">'+h2(c[0])+' '+h2(c[1])+'</span> <span class="ven">'+c.slice(2,6).map(h2).join(' ')+'</span> <span class="st">'+h2(st)+' '+h2(sl)+'</span> '+val.map(h2).join(' ');
+      let lect,cl;
+      if(!v[ven]){lect='Vendor-'+ven+'-Attr-'+st+' = '+val.map(h2).join(' ')+'<small>Fabricante '+ven+' desconocido para este diccionario: solo bytes.</small>';cl='no';mal++;}
+      else if(!v[ven].attrs[st]){lect=v[ven].nombre+'-Attr-'+st+' = '+val.map(h2).join(' ')+'<small>Conoce al fabricante ('+v[ven].nombre+'), pero no el subtipo '+st+'.</small>';cl='no';mal++;}
+      else{const a=v[ven].attrs[st];const r=leer(val,a.tipo);lect=a.nombre+' = '+r.txt+'<small>'+v[ven].nombre+' · subtipo '+st+' · '+a.tipo+(r.mal?' · el tipo no corresponde a los bytes':'')+'</small>';cl=r.mal?'no':'ok';if(r.mal)mal++;else ok++;}
+      html+='<div class="a4b-caja '+cl+'"><div class="a4b-hex">'+hex+'</div><div class="a4b-lect">'+lect+'</div></div>';});
+    $('#a4b-cajas').innerHTML=html;
+    let o='<span class="big">'+ok+' de 5 cajas 26 legibles</span>';
+    if(err.length)o+='<span class="warn">'+err.join('; ')+'.</span>';
+    if(ok===4)o+='<span>Las cuatro de la marca W se leen: perfil de Wi-Fi, filtro, ancho de banda de 10.000 kbps y la clase de equipo. La de Aruba sigue siendo bytes: este diccionario no la describe, y un punto de acceso de la marca W tampoco la entendería: la ignoraría.</span>';
+    if(ok===0&&!err.length&&$('#a4b-dic').value.trim())o+='<span class="warn">El diccionario describe a un fabricante con otro número: para el programa, las cajas de la marca W son de un desconocido. Un solo dígito equivocado y ningún atributo se lee.</span>';
+    else if(ok===0&&!err.length)o+='<span>Sin diccionario, el programa sabe que hay cajas 26, de qué fabricante y con qué subtipo, pero no qué significan: ni siquiera si el valor es texto o número.</span>';
+    if(mal&&ok>0&&ok<4)o+='<span class="warn">Un diccionario incompleto o equivocado no da error: muestra bytes sin nombre o un valor mal interpretado. Por eso el servidor y el equipo de red tienen que tener los mismos números.</span>';
+    o+='<span>Colores de los bytes: <b style="color:var(--c-apl)">tipo y largo de la caja</b>, <b style="color:var(--c-enl)">número de fabricante</b>, <b style="color:var(--c-tra)">subtipo y largo del subatributo</b>, y el valor.</span>';
+    $('#a4b-out').innerHTML=o;
+  }
+  document.querySelectorAll('[id="04-lab-2"] .btns button[data-d]').forEach(b=>b.addEventListener('click',()=>{$('#a4b-dic').value=D[b.dataset.d];
+    document.querySelectorAll('[id="04-lab-2"] .btns button[data-d]').forEach(x=>x.setAttribute('aria-pressed',x===b));calc();}));
+  $('#a4b-dic').addEventListener('input',()=>{document.querySelectorAll('[id="04-lab-2"] .btns button[data-d]').forEach(x=>x.setAttribute('aria-pressed','false'));calc();});
+  $('#a4b-dic').value=D.bien;calc();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const U={andres:{g:'ventas',v:110,f:'empleados-basico',vpn:0},mariela:{g:'finanzas',v:110,f:'empleados-basico',vpn:0},rodrigo:{g:'noc',v:120,f:'noc-gestion',vpn:1,fv:'vpn-noc'},
+    graciela:{g:'ti',v:130,f:'ti-completo',vpn:1,fv:'ti-completo'},invitado:{g:'invitados',v:900,f:'solo-internet',vpn:0,inv:1}};
+  const SIS=[['inet','Internet'],['ofi','Correo y oficina'],['imp','Impresión'],['ges','Gestión de la red'],['srv','Servidores'],['ord','Órdenes de trabajo']];
+  // qué alcanza cada VLAN sin filtro, y qué deja cada filtro
+  const VLAN={110:['inet','ofi','imp','ord'],120:['inet','ofi','imp','ges','ord'],130:['inet','ofi','imp','ges','srv','ord'],900:['inet','ofi','imp'],999:[]};
+  const FIL={'empleados-basico':['inet','ofi','imp'],'noc-gestion':['inet','ofi','imp','ges'],'ti-completo':['inet','ofi','imp','ges','srv','ord'],'solo-internet':['inet'],'vpn-noc':['ofi','ges'],'vpn-tecnicos':['ord']};
+  const NOMV={110:'empleados',120:'NOC',130:'TI y seguridad',900:'invitados',150:'(no existe)'};
+  function politica(){const u=U[$('#a4a-u').value],l=$('#a4a-l').value,h=+$('#a4a-h').value;
+    $('#a4a-kvlan').checked=l!=='vpn';$('#a4a-kfil').checked=true;$('#a4a-kst').checked=true;$('#a4a-kbw').checked=!!u.inv;$('#a4a-kvno').checked=false;$('#a4a-kfno').checked=false;}
+  function decidir(){
+    const uk=$('#a4a-u').value,u=U[uk],l=$('#a4a-l').value,h=+$('#a4a-h').value;
+    if(u.inv&&(h<7||h>=20))return {rej:'el grupo invitados solo entra de 7:00 a 20:00'};
+    if(l==='inv'&&!u.inv)return {rej:'el grupo '+u.g+' no entra por «FibraEjemplo-Invitados» (le toca «FibraEjemplo-Sede»)'};
+    if(u.inv&&(l==='sede'||l==='sw'))return {rej:l==='sw'?'los invitados no entran por los puertos de la sede':'el grupo invitados no entra por «FibraEjemplo-Sede» (le toca «FibraEjemplo-Invitados»)'};
+    if(l==='vpn'&&!u.vpn)return {rej:'el grupo '+u.g+' no tiene acceso a la VPN'};
+    return {ok:1};
+  }
+  function calc(){
+    const uk=$('#a4a-u').value,u=U[uk],l=$('#a4a-l').value,h=+$('#a4a-h').value,q=$('#a4a-q').value;
+    $('#a4a-hv').textContent=h+':00';
+    const d=decidir();
+    const kv=$('#a4a-kvlan').checked,kf=$('#a4a-kfil').checked,ks=$('#a4a-kst').checked,kb=$('#a4a-kbw').checked,kvno=$('#a4a-kvno').checked,kfno=$('#a4a-kfno').checked;
+    let acc,vlan=null,fil=null,vnota='',fnota='',rech=null;
+    if(d.rej){acc='Access-Reject   aaa-1 -> '+(l==='vpn'?'VPN-1':l==='sw'?'SW-SEDE-1':'AP-SEDE-07')+'\n  Reply-Message = "'+d.rej+'"';}
+    else{
+      const L=[];
+      if(l==='vpn'){L.push('Framed-Pool             = "vpn-'+u.g+'"');}
+      else if(kv){const vv=kvno?150:u.v;L.push('Tunnel-Type             = VLAN','Tunnel-Medium-Type      = IEEE-802','Tunnel-Private-Group-Id = "'+vv+'"');}
+      if(kf){const ff=kfno?'filtro-nuevo-v2':(l==='vpn'?u.fv:u.f);L.push('Filter-Id               = "'+ff+'"');}
+      if(ks)L.push('Session-Timeout         = '+(l==='vpn'?36000:u.inv?14400:28800));
+      if(kb)L.push('W-Ancho-Banda-Kbps      = 10000');
+      L.push('Class                   = "aaa-1;grupo='+u.g+';usuario='+(uk==='invitado'?'invitado-0412':uk)+'"');
+      acc='Access-Accept   aaa-1 -> '+(l==='vpn'?'VPN-1':l==='sw'?'SW-SEDE-1':'AP-SEDE-07')+'\n  '+L.join('\n  ');
+      // lo que aplica el equipo
+      if(l==='vpn'){vlan='vpn';}
+      else if(!kv){vlan=110;vnota='Sin VLAN en la respuesta: el puerto queda en la VLAN por defecto, la 110.';}
+      else if(kvno){if(q==='rech')rech='el switch no tiene la VLAN 150 y rechaza la sesión';else{vlan=110;vnota='La VLAN 150 no existe en el equipo: la deja en su VLAN por defecto, la 110, sin avisar al servidor.';}}
+      else vlan=u.v;
+      if(kf&&kfno){if(q==='rech')rech=rech||'el equipo no tiene el filtro «filtro-nuevo-v2» y rechaza la sesión';else{fil=null;fnota='El filtro «filtro-nuevo-v2» no existe en el equipo: no aplica ninguno.';}}
+      else if(kf)fil=l==='vpn'?u.fv:u.f;
+    }
+    // alcance
+    let alc=[];
+    if(!d.rej&&!rech){
+      if(vlan==='vpn'){alc=fil?FIL[fil].slice():['ofi','ges','srv','ord','imp'];}
+      else{alc=VLAN[vlan].slice();if(fil)alc=alc.filter(x=>FIL[fil].includes(x));}
+    }
+    const deberia=(!d.rej)?(l==='vpn'?FIL[u.fv||'vpn-noc']:FIL[u.f]):[];
+    // dibujo
+    let s='';
+    const persona=$('#a4a-u').selectedOptions[0].textContent;
+    s+='<rect x="10" y="110" width="150" height="70" rx="10" class="a4a-c"/><text x="85" y="140" text-anchor="middle" class="a4a-t">'+persona.split(' · ')[0]+'</text><text x="85" y="160" text-anchor="middle" class="a4a-s">'+persona.split(' · ')[1]+'</text>';
+    if(d.rej||rech){s+='<rect x="210" y="110" width="170" height="70" rx="10" class="a4a-v no"/><text x="295" y="140" text-anchor="middle" class="a4a-t">✗ sin acceso</text><text x="295" y="160" text-anchor="middle" class="a4a-s">'+(d.rej?'Access-Reject':'el equipo rechaza')+'</text>';
+      s+='<line x1="160" y1="145" x2="210" y2="145" class="a4a-ln mal"/>';}
+    else{const vt=vlan==='vpn'?'Túnel VPN':'VLAN '+vlan;const vs=vlan==='vpn'?'grupo vpn-'+u.g:NOMV[vlan];
+      s+='<rect x="210" y="110" width="170" height="70" rx="10" class="a4a-v'+(vnota?' no':'')+'"/><text x="295" y="140" text-anchor="middle" class="a4a-t">'+vt+'</text><text x="295" y="160" text-anchor="middle" class="a4a-s">'+vs+(fil?' · '+fil:'')+'</text>';
+      s+='<line x1="160" y1="145" x2="210" y2="145" class="a4a-ln on"/>';}
+    SIS.forEach(([k,n],i)=>{const y=12+i*48;const on=alc.includes(k);const extra=on&&!deberia.includes(k);
+      s+='<rect x="470" y="'+y+'" width="220" height="38" rx="8" class="a4a-c'+(on?(extra?' mal':' on'):'')+'"/><text x="484" y="'+(y+24)+'" class="a4a-t" style="font-weight:'+(on?700:500)+';fill:var('+(on?'--ink':'--muted')+')">'+(on?(extra?'⚠ ':'✓ '):'· ')+n+'</text>';
+      s+='<path d="M380 145 C 425 145, 425 '+(y+19)+', 470 '+(y+19)+'" class="a4a-ln'+(on?(extra?' mal':' on'):'')+'"/>';});
+    $('#a4a-svg').innerHTML=s;
+    $('#a4a-acc').textContent=acc;
+    // lectura
+    let o='';
+    if(d.rej)o='<span class="warn">Rechazado por la política: '+d.rej+'.</span><span>La contraseña era correcta: el «no» viene de dónde o cuándo se conecta, no de quién es.</span>';
+    else if(rech)o='<span class="warn">El servidor aceptó, pero '+rech+'. El servidor cree que la persona entró; el equipo dice que no.</span>';
+    else{const dur=!ks?'sin límite: dura lo que dure la conexión':(l==='vpn'?'10 h':u.inv?'4 h':'8 h');
+      o='<span class="big">Entra a '+(vlan==='vpn'?'la VPN con el grupo de direcciones vpn-'+u.g:'la VLAN '+vlan)+' · alcanza '+alc.length+' de '+SIS.length+' sistemas · sesión: '+dur+'</span>';
+      if(vnota)o+='<span class="warn">'+vnota+'</span>';if(fnota)o+='<span class="warn">'+fnota+'</span>';
+      const sobran=alc.filter(x=>!deberia.includes(x));
+      if(sobran.length)o+='<span class="warn">Alcanza más de lo que su perfil debería: '+sobran.map(x=>SIS.find(z=>z[0]===x)[1]).join(', ')+' (en naranja).</span>';
+      if(!kf&&!sobran.length)o+='<span>Sin Filter-Id, solo la VLAN limita lo que alcanza.</span>';
+      if(u.inv&&!kb)o+='<span class="warn">Sin W-Ancho-Banda-Kbps, el invitado navega sin límite de velocidad.</span>';
+      if(u.inv&&kb)o+='<span>Ancho de banda limitado a 10.000 kbps por el atributo de la marca W (un equipo de otra marca lo ignoraría).</span>';
+      if(!sobran.length&&!vnota&&!fnota&&kf&&ks)o+='<span class="ok">Es la respuesta que daría la política del curso.</span>';}
+    $('#a4a-out').innerHTML=o;
+  }
+  ['#a4a-u','#a4a-l'].forEach(x=>$(x).addEventListener('change',()=>{politica();calc();}));
+  $('#a4a-q').addEventListener('change',calc);$('#a4a-h').addEventListener('input',calc);
+  document.querySelectorAll('[id="04-lab-1"] .a4a-attrs input').forEach(x=>x.addEventListener('change',calc));
+  $('#a4a-pol').addEventListener('click',()=>{politica();calc();});
+  politica();calc();
+})();
+</script>
+</body>
+</html>

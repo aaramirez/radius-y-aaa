@@ -1,0 +1,196 @@
+# ============================================================================
+#  Datos de LABORATORIO del servidor aaa-1 (el AAA corporativo de Fibra Ejemplo)
+#  Todas las contraseñas, secretos y semillas TOTP son INVENTADOS para el curso.
+#  Nunca uses estos valores (ni este archivo) en una red real.
+# ============================================================================
+
+[servidor]
+nombre = "aaa-1"
+dominio = "fibraejemplo.example"        # «graciela@fibraejemplo.example» es la misma que «graciela»
+clave_cui = "lab-clave-cui-no-usar"      # para calcular Chargeable-User-Identity (RFC 4372)
+
+# ---------------------------------------------------------------------------
+# Clientes: los equipos que le preguntan a RADIUS (el NAS de cada puerta).
+# En una red real el servidor reconoce a cada cliente por su IP de origen.
+# En tu computadora todos salen de 127.0.0.1, así que aquí se reconoce por el
+# NAS-Identifier (y, si el pedido trae Proxy-State, por el secreto del proxy).
+# ---------------------------------------------------------------------------
+[clientes.AP-SEDE-07]
+tipo = "wifi"                 # punto de acceso 7 del Wi-Fi corporativo (WPA2/WPA3-Enterprise)
+nas_ip = "10.10.60.17"
+secreto = "lab-secreto-ap-sede"
+
+[clientes.SW-SEDE-1]
+tipo = "switch"               # switch del piso 1: 802.1X y MAB
+nas_ip = "10.10.60.21"
+secreto = "lab-secreto-sw-sede-1"
+
+[clientes.SW-SEDE-3]
+tipo = "switch"               # switch del piso 3 (el de la impresora): 802.1X y MAB
+nas_ip = "10.10.60.23"
+secreto = "lab-secreto-sw-sede-3"
+
+[clientes.VPN-1]
+tipo = "vpn"                  # concentrador VPN de los técnicos de campo
+nas_ip = "10.10.60.31"
+secreto = "lab-secreto-vpn-1"
+
+[clientes.VPN-2]
+tipo = "vpn"                  # el segundo concentrador VPN (respaldo)
+nas_ip = "10.10.60.32"
+secreto = "lab-secreto-vpn-2"
+
+[clientes.RT-LAB-1]
+tipo = "equipo"               # un router que usa RADIUS (no TACACS+) para su consola
+nas_ip = "10.10.60.41"
+secreto = "lab-secreto-rt-lab"
+
+[clientes.AP-PLAZA-1]
+tipo = "wifi-publico"         # Wi-Fi público de una plaza (OpenRoaming, capítulo 11)
+nas_ip = "10.10.70.11"
+secreto = "lab-secreto-ap-plaza"
+
+[clientes.radclient]
+tipo = "pruebas"              # el cliente de línea de comandos del curso
+nas_ip = "10.10.60.250"
+secreto = "testing123"        # el secreto de pruebas clásico de FreeRADIUS: débil a propósito
+
+[clientes.proxy-1]
+tipo = "proxy"                # el proxy por realm (capítulo 07): reenvía pedidos de otros
+nas_ip = "10.10.60.5"
+secreto = "lab-secreto-proxy-aaa"
+
+# ---------------------------------------------------------------------------
+# Grupos: qué recibe cada uno (la autorización viaja como atributos).
+# ---------------------------------------------------------------------------
+[grupos.ti]
+vlan = 130
+filtro = "ti-completo"
+perfil_wifi = "empleado"
+rol_admin = "administrador"
+vpn = true
+
+[grupos.seguridad]
+vlan = 130
+filtro = "seguridad-completo"
+perfil_wifi = "empleado"
+rol_admin = "lectura"
+vpn = true
+
+[grupos.noc]
+vlan = 120
+filtro = "noc-gestion"
+perfil_wifi = "empleado"
+rol_admin = "operador"
+vpn = true
+totp = true
+filtro_vpn = "vpn-noc"
+
+[grupos.finanzas]
+vlan = 110
+filtro = "empleados-basico"
+perfil_wifi = "empleado"
+
+[grupos.ventas]
+vlan = 110
+filtro = "empleados-basico"
+perfil_wifi = "empleado"
+
+[grupos.tecnicos]
+vlan = 110
+filtro = "empleados-basico"
+perfil_wifi = "empleado"
+vpn = true
+totp = true
+filtro_vpn = "vpn-tecnicos"   # solo los sistemas de órdenes, ACS y gestor de OLT
+
+[grupos.invitados]
+vlan = 900
+filtro = "solo-internet"
+perfil_wifi = "invitado"
+ssid = "FibraEjemplo-Invitados"
+horario = [7, 20]             # «cuándo»: solo de 7:00 a 20:00
+sesion = 14400
+ancho_banda_kbps = 10000
+
+[grupos.impresoras]
+vlan = 140
+filtro = "solo-impresion"
+mab = true                    # no saben hacer 802.1X: entran por su dirección MAC
+perfil = "impresora"          # lo que debería ver el perfilado de equipos
+
+[grupos.cuarentena]
+vlan = 999
+filtro = "cuarentena"
+
+# ---------------------------------------------------------------------------
+# Usuarios. Cada uno guarda su contraseña de UNA de tres formas (capítulo 02):
+#   clave   en claro: sirve para PAP, CHAP y MS-CHAPv2 (y se puede robar tal cual)
+#   nt_hash el hash NT de Active Directory: sirve para PAP y MS-CHAPv2, no para CHAP
+#   pbkdf2  un hash lento y con sal: solo sirve para PAP (o EAP-TTLS con PAP adentro)
+# ---------------------------------------------------------------------------
+[usuarios.graciela]
+nombre = "Graciela"
+grupo = "ti"
+clave = "graciela-lab-2026"
+
+[usuarios.irene]
+nombre = "Irene"
+grupo = "seguridad"
+pbkdf2 = "pbkdf2_sha256$100000$73616c2d64652d6c61622d6972656e65$b17853fbe138dcee34c63e325383b38ad42ee60855a26a6eac7d13d66ae8d69c"  # irene-lab-2026
+
+[usuarios.mariela]
+nombre = "Mariela"
+grupo = "finanzas"
+clave = "mariela-lab-2026"
+
+[usuarios.andres]
+nombre = "Andrés"
+grupo = "ventas"
+clave = "andres-lab-2026"
+
+[usuarios.rodrigo]
+nombre = "Rodrigo"
+grupo = "noc"
+clave = "rodrigo-lab-2026"
+totp = "HQQMEDP3CNTNWLJEKBPM3NPMETKT5I6P"
+
+[usuarios.daniela]
+nombre = "Daniela"
+grupo = "noc"
+clave = "daniela-lab-2026"
+totp = "NQUEP6TZ2QY235DMYSVIYZOULYKVAYP2"
+
+[usuarios.beatriz]
+nombre = "Beatriz"
+grupo = "noc"
+nt_hash = "7a59609a85c59c24e53f7641bdc594fd"  # beatriz-lab-2026
+totp = "42QVSMCU6X2WDL3XPLO4MSWNNB3UAT5A"
+
+[usuarios.jorge]
+nombre = "Jorge"
+grupo = "tecnicos"
+clave = "jorge-lab-2026"
+totp = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+[usuarios.marta]
+nombre = "Marta"
+grupo = "tecnicos"
+clave = "marta-lab-2026"
+totp = "MFRGGZDFMZTWQ2LKMFRGGZDFMZTWQ2LK"
+
+[usuarios.raul]
+nombre = "Raúl"
+grupo = "tecnicos"
+clave = "raul-lab-2026"
+totp = "ONSWG4TFOQYTEMZUONSWG4TFOQYTEMZU"
+
+[usuarios.invitado-0412]
+nombre = "Invitado de la recepción"
+grupo = "invitados"
+clave = "bienvenido-0412"
+
+[usuarios."a0-b1-c2-d3-e4-f5"]
+nombre = "Impresora del piso 3"
+grupo = "impresoras"
+clave = "a0-b1-c2-d3-e4-f5"   # en MAB la «contraseña» es la propia MAC: no es un secreto

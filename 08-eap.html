@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EAP · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="eap">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 08 DE 16</span><h1>EAP: un sobre para cualquier método de autenticación</h1><p class="lede">El punto de acceso de la oficina no sabe si te autenticas con un certificado, con una contraseña o con la tarjeta SIM del teléfono, y no le hace falta saberlo. Este capítulo abre EAP, el sobre que lleva cualquier método a través de la red, mira cómo viaja dentro de RADIUS y sigue la clave que deja al final, la que después cifra tu Wi-Fi.</p></header>
+<section><div class="prose"><p>Lunes, 8:10, en la sede de Fibra Ejemplo. Graciela, la administradora del directorio y del Wi-Fi de la sede, abre la laptop en el tercer piso. La laptop encuentra la red de la oficina y, sin que Graciela escriba nada, en dos segundos está adentro: con su VLAN, con su clave de cifrado y con una línea nueva en el registro de <code>aaa-1</code>. Entre la laptop y el servidor hubo una conversación de unos veinte mensajes. El punto de acceso del piso, <code>AP-SEDE-07</code>, los pasó todos de un lado a otro sin entender casi ninguno.</p><p>Esa conversación es <b>EAP</b>. En los capítulos anteriores, el equipo de red armaba el pedido con un usuario y una contraseña (<a href="03-el-paquete-radius.html">capítulo 3</a>), oculta con el secreto compartido (<a href="05-el-secreto-compartido.html">capítulo 5</a>). Con EAP deja de entender el método: solo lleva los mensajes. Este capítulo explica por qué, cómo son esos mensajes, cómo viajan dentro de RADIUS y qué queda al final además de un «sí»: una clave.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un cartero que lleva cartas entre una persona y un banco. Las cartas van en sobres cerrados. El cartero lee lo que está escrito afuera: de quién es, a qué oficina va y si es la primera carta o una respuesta. Lo de adentro no lo puede leer ni le hace falta: puede ser una firma, una pregunta de seguridad o un documento sellado. Si el banco cambia mañana su forma de comprobar la identidad, el cartero sigue igual. Y cuando el banco termina de comprobar, le manda al cartero, aparte y en otro sobre que solo él abre, la llave del buzón de esa persona.</p></div></section>
+<section><h2>La analogía del sobre cerrado: por qué el equipo de red no lee el método</h2><div class="prose"><p>Antes de EAP, cada forma nueva de autenticar obligaba a cambiar a todos los que estaban en el medio: el servidor de acceso, el switch o el punto de acceso tenían que entender PAP, CHAP o el método de turno, porque eran ellos los que armaban el pedido para RADIUS. Una empresa que quería usar certificados tenía que esperar a que cada fabricante lo agregara a su software.</p><p><b>EAP</b> (<i>Extensible Authentication Protocol</i>, protocolo de autenticación extensible) resolvió eso separando dos cosas: el <b>transporte</b>, que es llevar los mensajes, y el <b>método</b> (<i>method</i>), que es la forma concreta de demostrar la identidad. Nació en 1998 para las conexiones por módem con <b>PPP</b> (<i>Point-to-Point Protocol</i>, protocolo punto a punto), en la <a href="https://www.rfc-editor.org/rfc/rfc2284" target="_blank" rel="noopener">RFC 2284</a>, y su versión actual es la <b><a href="https://www.rfc-editor.org/rfc/rfc3748" target="_blank" rel="noopener">RFC 3748</a></b>, de 2004. Hoy viaja sobre todo por la red local, cableada o Wi-Fi, gracias a 802.1X (<a href="10-ochocientos-dos-uno-x.html">capítulo 10</a>).</p><p>En EAP hay tres papeles, con nombres propios:</p><ul><li>El <b>par</b> (<i>peer</i>), también llamado <b>suplicante</b> (<i>supplicant</i>): el programa de la laptop o del teléfono que quiere entrar.</li><li>El <b>autenticador</b> (<i>authenticator</i>): el equipo que controla la puerta, aquí <code>AP-SEDE-07</code>. Es el cartero.</li><li>El <b>servidor de autenticación</b> (<i>authentication server</i>): <code>aaa-1</code>, el que de verdad comprueba. Es el banco.</li></ul><p>El método vive solo en las dos puntas: en el suplicante y en el servidor. El autenticador funciona en <b>modo de paso</b> (<i>pass-through</i>): recibe un mensaje EAP de la laptop, lo mete en un paquete RADIUS, lo manda, y hace lo mismo al revés. No necesita saber si adentro hay un certificado o una contraseña. Por eso un mismo punto de acceso comprado hace diez años sirve para métodos que se inventaron después.</p></div></section>
+<section><h2>Los mensajes de EAP: Request, Response, Success y Failure</h2><div class="prose"><p>EAP tiene solo cuatro clases de mensaje, que se distinguen por el primer byte, el <b>código</b> (<i>code</i>):</p><div class="tbl"><table><thead><tr><th>Código</th><th>Mensaje</th><th>Quién lo manda</th><th>Qué dice</th></tr></thead><tbody><tr><td>1</td><td>Request (pedido)</td><td>El servidor (o el autenticador, al empezar)</td><td>«Dime esto» o «resuelve esto»</td></tr><tr><td>2</td><td>Response (respuesta)</td><td>El suplicante</td><td>«Aquí está»</td></tr><tr><td>3</td><td>Success (éxito)</td><td>El servidor, a través del autenticador</td><td>«Quedaste autenticado»</td></tr><tr><td>4</td><td>Failure (fallo)</td><td>El servidor, a través del autenticador</td><td>«No»</td></tr></tbody></table></div><p><b>En EAP pregunta el servidor y contesta el usuario</b>. La laptop nunca pide nada; responde, una vez por cada pedido, y espera el siguiente. Es una conversación en <b>paso cerrado</b> (<i>lock-step</i>): un mensaje a la vez, y no sale el siguiente hasta que llegue la respuesta del anterior. Si un pedido se pierde, lo repite el lado que pregunta; la laptop no retransmite nunca por su cuenta.</p><p>Cada mensaje tiene una cabecera de cuatro bytes:</p><ul><li><b>Código</b> (1 byte): uno de los cuatro de la tabla.</li><li><b>Identificador</b> (<i>Identifier</i>, 1 byte): un número que empareja cada respuesta con su pedido. La respuesta lleva el mismo número del pedido que contesta.</li><li><b>Longitud</b> (<i>Length</i>, 2 bytes): cuánto mide el mensaje completo, cabecera incluida.</li><li><b>Datos</b>: en un Request o un Response, el primer byte de los datos es el <b>tipo</b> (<i>Type</i>), que dice qué se pide o qué método se usa, y detrás vienen los datos de ese tipo. Success y Failure no llevan nada más: miden exactamente 4 bytes.</li></ul><p>Los tipos los asigna la <b>IANA</b> (<i>Internet Assigned Numbers Authority</i>, autoridad de números asignados de Internet) en un registro público. Algunos que vas a ver en este curso:</p><div class="tbl"><table><thead><tr><th>Tipo</th><th>Nombre</th><th>Para qué</th></tr></thead><tbody><tr><td>1</td><td>Identity</td><td>«¿Quién eres?»</td></tr><tr><td>2</td><td>Notification</td><td>Un aviso para mostrar al usuario</td></tr><tr><td>3</td><td>Nak</td><td>«Ese método no; prefiero estos» (solo en respuestas)</td></tr><tr><td>4</td><td>MD5-Challenge</td><td>Desafío y respuesta con MD5, parecido a CHAP</td></tr><tr><td>13</td><td>EAP-TLS</td><td>Certificados en las dos puntas (<a href="https://www.rfc-editor.org/rfc/rfc5216" target="_blank" rel="noopener">RFC 5216</a>)</td></tr><tr><td>21</td><td>EAP-TTLS</td><td>Túnel TLS con otro método adentro (<a href="https://www.rfc-editor.org/rfc/rfc5281" target="_blank" rel="noopener">RFC 5281</a>)</td></tr><tr><td>25</td><td>PEAP</td><td>Túnel TLS, casi siempre con MS-CHAPv2 adentro</td></tr><tr><td>43</td><td>EAP-FAST</td><td>Túnel con una credencial propia (<a href="https://www.rfc-editor.org/rfc/rfc4851" target="_blank" rel="noopener">RFC 4851</a>)</td></tr><tr><td>55</td><td>TEAP</td><td>Túnel que autentica al equipo y al usuario (<a href="https://www.rfc-editor.org/rfc/rfc9930" target="_blank" rel="noopener">RFC 9930</a>)</td></tr><tr><td>254</td><td>Expandido</td><td>Abre espacio para métodos de cada fabricante</td></tr></tbody></table></div><p>Los tipos 1 a 3 no autentican: organizan la conversación. Del 4 en adelante son métodos. El 254 es la salida para que cualquier organización registre métodos propios sin pedir un número de un byte: detrás del 254 vienen 3 bytes con el número del fabricante y 4 con el método.</p></div><figure class="fig fig-esquema" id="08-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="Estructura de un mensaje EAP. Arriba, un EAP-Response/Identity casilla por casilla: código 02, identificador 5a, longitud 00 23 que son 35 bytes, tipo 01 Identity y los datos anonymous@fibraejemplo.example. Debajo, un EAP-Success de cuatro bytes: 03 5a 00 04. Abajo, el mismo mensaje EAP en sus dos sobres: entre la laptop y el punto de acceso, dentro de una trama EAPOL de la red local; entre el punto de acceso y aaa-1, como valor del atributo EAP-Message 79 de un Access-Request RADIUS sobre UDP, junto al atributo Message-Authenticator 80.">
+  <text x="30" y="30" class="t t-b">EAP-Response/Identity de Graciela (35 bytes)</text>
+  <rect x="30" y="44" width="80" height="44" rx="4" class="c-apl"/><text x="70" y="71" text-anchor="middle" class="t t-mono t-b">02</text>
+  <rect x="110" y="44" width="80" height="44" rx="4" class="c-tra"/><text x="150" y="71" text-anchor="middle" class="t t-mono t-b">5a</text>
+  <rect x="190" y="44" width="120" height="44" rx="4" class="c-red"/><text x="250" y="71" text-anchor="middle" class="t t-mono t-b">00 23</text>
+  <rect x="310" y="44" width="80" height="44" rx="4" class="c-enl"/><text x="350" y="71" text-anchor="middle" class="t t-mono t-b">01</text>
+  <rect x="390" y="44" width="480" height="44" rx="4" class="d-sis"/><text x="630" y="71" text-anchor="middle" class="t t-mono">anonymous@fibraejemplo.example</text>
+  <text x="70" y="106" text-anchor="middle" class="t t-s t-m">código · 1 B</text>
+  <text x="70" y="121" text-anchor="middle" class="t t-s">2 = Response</text>
+  <text x="150" y="106" text-anchor="middle" class="t t-s t-m">identificador · 1 B</text>
+  <text x="150" y="121" text-anchor="middle" class="t t-s">el del pedido</text>
+  <text x="250" y="106" text-anchor="middle" class="t t-s t-m">longitud · 2 B</text>
+  <text x="250" y="121" text-anchor="middle" class="t t-s">35 = todo el mensaje</text>
+  <text x="350" y="106" text-anchor="middle" class="t t-s t-m">tipo · 1 B</text>
+  <text x="350" y="121" text-anchor="middle" class="t t-s">1 = Identity</text>
+  <text x="630" y="106" text-anchor="middle" class="t t-s t-m">datos del tipo · 30 B</text>
+  <text x="630" y="121" text-anchor="middle" class="t t-s">la identidad externa, en claro</text>
+  <path d="M30 136h360" class="ln"/><text x="210" y="152" text-anchor="middle" class="t t-s t-m">cabecera: 4 B (+1 de tipo en Request y Response)</text>
+
+  <text x="30" y="190" class="t t-b">EAP-Success (4 bytes)</text>
+  <rect x="200" y="172" width="60" height="30" rx="4" class="c-apl"/><text x="230" y="192" text-anchor="middle" class="t t-mono t-b">03</text>
+  <rect x="260" y="172" width="60" height="30" rx="4" class="c-tra"/><text x="290" y="192" text-anchor="middle" class="t t-mono t-b">5a</text>
+  <rect x="320" y="172" width="90" height="30" rx="4" class="c-red"/><text x="365" y="192" text-anchor="middle" class="t t-mono t-b">00 04</text>
+  <text x="430" y="186" class="t t-s">Success y Failure no llevan tipo ni datos:</text>
+  <text x="430" y="201" class="t t-s">el «sí» o el «no» es el código mismo.</text>
+
+  <text x="30" y="250" class="t t-xs t-b t-m">EL MISMO MENSAJE, EN SUS DOS SOBRES</text>
+  
+  <text x="30" y="276" class="t t-b">Laptop → AP-SEDE-07</text>
+  <text x="30" y="292" class="t t-s t-m">sin dirección IP todavía</text>
+  <rect x="30" y="304" width="400" height="140" rx="8" class="c-enl"/>
+  <text x="44" y="324" class="t t-s t-b k-enl">Trama Wi-Fi o Ethernet</text>
+  <rect x="44" y="334" width="372" height="98" rx="6" class="caja"/>
+  <text x="58" y="354" class="t t-s t-b">EAPOL (IEEE 802.1X)</text>
+  <text x="58" y="370" class="t t-s t-m">versión · tipo 0 = paquete EAP · largo</text>
+  <rect x="58" y="380" width="344" height="40" rx="5" class="d-sis"/>
+  <text x="230" y="405" text-anchor="middle" class="t t-s t-b k-sis">mensaje EAP (35 B)</text>
+  
+  <text x="470" y="276" class="t t-b">AP-SEDE-07 → aaa-1</text>
+  <text x="470" y="292" class="t t-s t-m">RADIUS por UDP, puerto 1812</text>
+  <rect x="470" y="304" width="400" height="140" rx="8" class="c-apl"/>
+  <text x="484" y="324" class="t t-s t-b k-apl">IP · UDP · Access-Request (cabecera de 20 B)</text>
+  <rect x="484" y="334" width="372" height="98" rx="6" class="caja"/>
+  <text x="498" y="352" class="t t-s"><tspan class="t-mono">User-Name</tspan> (1) · copia de la identidad</text>
+  <rect x="498" y="360" width="344" height="34" rx="5" class="d-sis"/>
+  <text x="670" y="382" text-anchor="middle" class="t t-s t-b k-sis"><tspan class="t-mono">EAP-Message</tspan> (79) = mensaje EAP (35 B)</text>
+  <text x="498" y="416" class="t t-s"><tspan class="t-mono">Message-Authenticator</tspan> (80) · firma obligatoria</text>
+  <path d="M430 400h40" class="ln ln-d"/>
+  <text x="450" y="464" text-anchor="middle" class="t t-s t-m">El punto de acceso saca el mensaje EAP de un sobre y lo mete en el otro sin cambiar un byte.</text>
+</svg></div><figcaption><b>Un mensaje EAP, por dentro y por fuera.</b> Arriba, la cabecera de un EAP-Response/Identity de Graciela, casilla por casilla: código <code>02</code>, identificador <code>5a</code>, longitud <code>00 23</code> (35 bytes), tipo <code>01</code> (Identity) y las letras de <code>anonymous@fibraejemplo.example</code>. Debajo, a la izquierda, un EAP-Success: solo cuatro bytes, <code>03 5a 00 04</code>. En la mitad inferior, el mismo mensaje en sus dos sobres de transporte: entre la laptop y el punto de acceso, dentro de una trama <b>EAPOL</b> sobre Ethernet o Wi-Fi; entre el punto de acceso y <code>aaa-1</code>, como valor del atributo <code>EAP-Message</code> (79) de un Access-Request, junto a <code>Message-Authenticator</code> (80). El mensaje EAP es el mismo en los dos tramos: lo único que cambia es el sobre exterior.</figcaption></figure><div class="prose"><p>Entre la laptop y el punto de acceso todavía no hay dirección IP: la laptop no tiene permiso para hablar con nadie. Por eso ese tramo usa <b>EAPOL</b> (<i>EAP over LAN</i>, EAP sobre la red local), definido en la norma IEEE 802.1X, que mete el mensaje EAP directamente en una trama de la red local. El capítulo 10 lo trata a fondo; aquí basta con saber que es el sobre del primer tramo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lee mensajes EAP con Python</h3></div><p>Vas a decodificar, con un programa de diez líneas y sin instalar nada más que Python, tres mensajes EAP reales, copiados de una captura pública de Wireshark que verás en la práctica siguiente. Guarda el programa como <code>leer_eap.py</code> en cualquier carpeta. Son los tres mensajes de un intento con la contraseña equivocada.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import struct</span>
+<span class="ln">CODIGOS = {1: "Request", 2: "Response", 3: "Success", 4: "Failure"}</span>
+<span class="ln">TIPOS = {1: "Identity", 2: "Notification", 3: "Nak", 4: "MD5-Challenge", 13: "EAP-TLS", 25: "PEAP"}</span>
+<span class="ln">for h in ["0266000a017374657665", "016700160410ff0bf1d6e401a9cbe5b46eb943e5549a", "04670004"]:</span>
+<span class="ln">    b = bytes.fromhex(h)</span>
+<span class="ln">    codigo, ident, largo = struct.unpack("&gt;BBH", b[:4])</span>
+<span class="ln">    texto = f"{CODIGOS[codigo]:9} id={ident:3} largo={largo:3}"</span>
+<span class="ln">    if codigo in (1, 2):</span>
+<span class="ln">        texto += f" tipo={b[4]} ({TIPOS.get(b[4], '?')}) datos={b[5:].hex()}"</span>
+<span class="ln">    print(texto)</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python leer_eap.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 leer_eap.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira el código, el identificador y la longitud de cada mensaje.</span></li><li><span>En el primero, convierte los datos de hexadecimal a texto (<code>73 74 65 76 65</code>): es un nombre de usuario.</span></li><li><span>Compara el identificador de los tres mensajes.</span></li></ol><p><b>Qué observar:</b> el primero es un Response de tipo Identity con el usuario <code>steve</code>; el segundo, un Request de tipo 4 (MD5-Challenge) cuyos datos empiezan con <code>10</code>, el largo del desafío (16 bytes), y siguen los 16 bytes al azar; el tercero, un Failure de solo 4 bytes, sin tipo ni datos: la contraseña era mala. El Request lleva el identificador 103 (<code>0x67</code>) y el Failure también, porque cierra esa misma ronda; la respuesta de identidad, de la ronda anterior, lleva el 102 (<code>0x66</code>). El largo del primero es 10: 4 de cabecera, 1 de tipo y 5 letras.</p></div></section>
+<section><h2>La negociación del método: lo que propone el servidor y lo que acepta el usuario</h2><div class="prose"><p>Si en EAP siempre pregunta el servidor, ¿quién elige el método? El servidor propone y el suplicante acepta o pide otro. La conversación típica empieza así:</p><ol class="steps"><li><span>El autenticador manda un <b>EAP-Request/Identity</b>: «¿quién eres?».</span></li><li><span>El suplicante contesta con un <b>EAP-Response/Identity</b> y un nombre.</span></li><li><span>Con ese nombre, el servidor decide qué método prefiere para ese usuario y manda el primer pedido de ese método, por ejemplo un <b>EAP-Request/EAP-TLS</b> con la marca de inicio.</span></li></ol><p>Si el suplicante sabe hacer ese método, contesta y la conversación sigue. Si no, contesta con un <b>Nak</b> (tipo 3, «no lo acepto»), y en los datos del Nak pone la lista de los métodos que sí acepta, en su orden de preferencia. El servidor mira esa lista, elige el primero que también sabe hacer y vuelve a empezar con él. Si no hay ninguno en común, manda un <b>EAP-Failure</b> y se acabó.</p><p>La <a href="https://www.rfc-editor.org/rfc/rfc3748" target="_blank" rel="noopener">RFC 3748</a> pone dos reglas que evitan conversaciones eternas. La primera: el Nak solo vale como respuesta al pedido inicial de un método; una vez que el método empezó, ya no se puede cambiar a mitad de camino. La segunda: un Nak con el valor 0 quiere decir «no acepto ningún método», y el servidor no tiene a qué cambiar.</p><p>Que el servidor proponga primero tiene una consecuencia de seguridad: <b>el servidor decide el piso</b>. Si la política de Irene, la responsable de seguridad y dueña del sistema AAA corporativo, dice que en la red de empleados solo vale EAP-TLS, el servidor no ofrece otra cosa, y un suplicante que pide PEAP recibe un Failure. Al revés también funciona: si el servidor acepta métodos débiles «por compatibilidad», cualquier equipo puede pedirlos con un Nak. Por eso la lista de métodos aceptados es parte de la política, no un detalle de instalación. Los métodos que se usan de verdad, EAP-TLS, PEAP y EAP-TTLS, y cuál conviene en cada caso, son el tema del <a href="09-metodos-con-tunel.html">capítulo 9</a>.</p><p>Un método para reconocer y descartar: <b>EAP-MD5</b> (el tipo 4). Es un desafío y respuesta como el CHAP del <a href="02-probar-quien-eres.html">capítulo 2</a>: no autentica al servidor, se puede atacar con un diccionario si alguien captura el intercambio y, sobre todo, <b>no deja ninguna clave</b>. Para una red cableada de laboratorio puede servir; para Wi-Fi no, porque el Wi-Fi necesita la clave del final del capítulo para cifrar. La <a href="https://www.rfc-editor.org/rfc/rfc4017" target="_blank" rel="noopener">RFC 4017</a> lo dice de forma general: un método para redes inalámbricas tiene que autenticar en las dos direcciones y generar claves.</p></div><div class="lab" id="08-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Negocia el método</h3></div><p class="hint">Marca qué métodos acepta el servidor y en qué orden los prefiere, y qué métodos sabe hacer la laptop. Mira la conversación que resulta: qué propone el servidor, cuándo la laptop contesta Nak y con qué lista, en qué ronda se ponen de acuerdo y cuándo termina en un EAP-Failure. Después deja a EAP-MD5 como único método en común y lee la advertencia.</p><style>
+[id="08-lab-2"] svg{min-width:440px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="08-lab-2"] .a8b-grupos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+[id="08-lab-2"] fieldset{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0;min-width:0}
+[id="08-lab-2"] legend{font-weight:700;font-size:.9rem;padding:0 4px}
+[id="08-lab-2"] fieldset label{display:block;margin:3px 0;font-size:.9rem}
+[id="08-lab-2"] fieldset select{max-width:100%}
+[id="08-lab-2"] .a8b-part{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="08-lab-2"] .a8b-part.srv{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="08-lab-2"] .a8b-pn{fill:var(--ink);font-size:13px;font-weight:700}
+[id="08-lab-2"] .a8b-ps{fill:var(--muted);font-size:11px}
+[id="08-lab-2"] .a8b-vida{stroke:var(--line);stroke-width:1.5;stroke-dasharray:3 5}
+[id="08-lab-2"] .a8b-m line{stroke:var(--c-apl);stroke-width:2.2}
+[id="08-lab-2"] .a8b-m path{fill:var(--c-apl)}
+[id="08-lab-2"] .a8b-m text{fill:var(--ink);font-size:12px}
+[id="08-lab-2"] .a8b-m.nak line{stroke:var(--warm)}
+[id="08-lab-2"] .a8b-m.nak path{fill:var(--warm)}
+[id="08-lab-2"] .a8b-m.nak text{fill:var(--warm);font-weight:700}
+[id="08-lab-2"] .a8b-m.ok text{fill:var(--good);font-weight:700}
+[id="08-lab-2"] .a8b-m.ok line{stroke:var(--good)}
+[id="08-lab-2"] .a8b-m.ok path{fill:var(--good)}
+[id="08-lab-2"] .a8b-m.fin text{fill:var(--warm);font-weight:700}
+[id="08-lab-2"] .a8b-m.fin line{stroke:var(--warm);stroke-width:3}
+[id="08-lab-2"] .a8b-m.fin path{fill:var(--warm)}
+[id="08-lab-2"] .a8b-nota{fill:var(--muted);font-size:11px}
+@media (max-width:560px){[id="08-lab-2"] .a8b-grupos{grid-template-columns:1fr}}
+</style>
+<div class="a8b-grupos">
+  <fieldset>
+    <legend>Servidor aaa-1</legend>
+    <label>Orden de preferencia
+      <select id="a8b-orden">
+        <option value="tls,peap,ttls,md5">EAP-TLS, PEAP, EAP-TTLS, EAP-MD5</option>
+        <option value="peap,tls,ttls,md5">PEAP, EAP-TLS, EAP-TTLS, EAP-MD5</option>
+        <option value="md5,peap,tls,ttls">EAP-MD5, PEAP, EAP-TLS, EAP-TTLS</option>
+      </select></label>
+    <label><input type="checkbox" data-s="tls" checked> acepta EAP-TLS (13)</label>
+    <label><input type="checkbox" data-s="peap" checked> acepta PEAP (25)</label>
+    <label><input type="checkbox" data-s="ttls"> acepta EAP-TTLS (21)</label>
+    <label><input type="checkbox" data-s="md5"> acepta EAP-MD5 (4)</label>
+  </fieldset>
+  <fieldset>
+    <legend>Laptop (en su orden de preferencia)</legend>
+    <label><input type="checkbox" data-p="tls"> sabe EAP-TLS (13)</label>
+    <label><input type="checkbox" data-p="peap" checked> sabe PEAP (25)</label>
+    <label><input type="checkbox" data-p="ttls" checked> sabe EAP-TTLS (21)</label>
+    <label><input type="checkbox" data-p="md5"> sabe EAP-MD5 (4)</label>
+  </fieldset>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a8b-svg" viewBox="0 0 560 300" role="img" aria-label="Conversación de negociación del método EAP entre la laptop y aaa-1"></svg></div>
+<div class="readout texto" id="a8b-out" aria-live="polite"></div></div></section>
+<section><h2>EAP dentro de RADIUS: EAP-Message, Access-Challenge y las rondas que siguen</h2><div class="prose"><p>Entre el punto de acceso y <code>aaa-1</code>, los mensajes EAP viajan dentro de RADIUS. Las reglas están en la <b><a href="https://www.rfc-editor.org/rfc/rfc3579" target="_blank" rel="noopener">RFC 3579</a></b>, que agregó dos atributos:</p><ul><li><b><code>EAP-Message</code></b> (atributo 79): lleva el mensaje EAP tal cual, byte por byte. Como un atributo RADIUS no puede llevar más de 253 bytes de valor, un mensaje EAP más largo se parte en varios atributos <code>EAP-Message</code> seguidos, y el que recibe los pega en orden.</li><li><b><code>Message-Authenticator</code></b> (atributo 80): la firma HMAC-MD5 del paquete completo con el secreto compartido. En el <a href="05-el-secreto-compartido.html">capítulo 5</a> era «la firma que durante años fue opcional»; con EAP nunca lo fue. La <a href="https://www.rfc-editor.org/rfc/rfc3579" target="_blank" rel="noopener">RFC 3579</a> obliga a ponerla en todo paquete que lleve <code>EAP-Message</code> y a descartar en silencio el que llegue sin ella. Por eso los ataques contra respuestas sin firma, como Blast-RADIUS, no alcanzan a las autenticaciones con EAP.</li></ul><p>Un método como EAP-TLS necesita varias idas y vueltas, y RADIUS fue pensado para una sola pregunta y una sola respuesta. La pieza que los une es el <b>Access-Challenge</b> del <a href="03-el-paquete-radius.html">capítulo 3</a>: cada mensaje EAP-Request que el servidor quiere hacerle llegar al suplicante viaja en un Access-Challenge, y cada respuesta del suplicante vuelve en un Access-Request nuevo. El servidor, que atiende a cientos de laptops a la vez, necesita saber a qué conversación pertenece cada Access-Request; para eso pone en cada Access-Challenge un atributo <b><code>State</code></b> (24), un valor que no significa nada para el punto de acceso, y el punto de acceso lo devuelve igual en el siguiente Access-Request. Es la ficha del turno.</p><p>Al final, el servidor manda la decisión en el mensaje RADIUS que corresponde, con el mensaje EAP de cierre adentro:</p><ul><li><b>Access-Accept</b> con un <code>EAP-Message</code> que lleva el <b>EAP-Success</b>, más los atributos de autorización del <a href="04-autorizar-con-atributos.html">capítulo 4</a> (para Graciela, que es del grupo de TI, la VLAN 130) y las claves del enlace, que se ven más abajo.</li><li><b>Access-Reject</b> con un <code>EAP-Message</code> que lleva el <b>EAP-Failure</b>.</li></ul><p>El punto de acceso obedece al mensaje RADIUS, no al EAP: abre o deja cerrado el puerto según sea Accept o Reject, y le pasa a la laptop el Success o el Failure que venía adentro.</p><p>En el arranque, lo común es que el punto de acceso le pida él mismo la identidad a la laptop; también puede pedirle a RADIUS que empiece, con un <code>EAP-Message</code> vacío de 2 bytes llamado <b>EAP-Start</b>. Y la laptop puede apurar las cosas con un <b>EAPOL-Start</b>: «aquí estoy, pregúntame».</p></div><figure class="fig fig-flujo" id="08-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 620" style="min-width:760px" role="img" aria-label="Flujo de una autenticación EAP dentro de RADIUS entre la laptop de Graciela, el punto de acceso AP-SEDE-07 y el servidor aaa-1. Uno, la laptop manda EAPOL-Start. Dos, el punto de acceso pide la identidad. Tres, la laptop contesta anonymous@fibraejemplo.example. Cuatro, el punto de acceso la mete en un Access-Request con EAP-Message y Message-Authenticator. Cinco, aaa-1 contesta un Access-Challenge con el inicio de EAP-TLS y un State, que el punto de acceso pasa a la laptop. Seis, varias rondas del método, cada una un Access-Request y un Access-Challenge con el mismo State. Siete, aaa-1 manda el Access-Accept con EAP-Success, la VLAN 130 y las claves MS-MPPE-Recv-Key y MS-MPPE-Send-Key. Ocho, el punto de acceso pasa el EAP-Success a la laptop. Nueve, laptop y punto de acceso hacen el saludo de cuatro pasos y el puerto se abre.">
+  <defs>
+    <marker id="a8f2-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a8f2-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <rect x="20" y="14" width="180" height="56" rx="10" class="caja"/>
+  <text x="110" y="38" text-anchor="middle" class="t t-b">Laptop de Graciela</text><text x="110" y="56" text-anchor="middle" class="t t-s t-m">suplicante</text>
+  <rect x="300" y="14" width="180" height="56" rx="10" class="c-enl"/>
+  <text x="390" y="38" text-anchor="middle" class="t t-b">AP-SEDE-07</text><text x="390" y="56" text-anchor="middle" class="t t-s">autenticador · lleva el sobre</text>
+  <rect x="580" y="14" width="180" height="56" rx="10" class="c-apl"/>
+  <text x="670" y="38" text-anchor="middle" class="t t-b">aaa-1</text><text x="670" y="56" text-anchor="middle" class="t t-s">servidor · 10.10.40.11</text>
+  <line x1="110" y1="70" x2="110" y2="590" class="vida"/>
+  <line x1="390" y1="70" x2="390" y2="590" class="vida"/>
+  <line x1="670" y1="70" x2="670" y2="590" class="vida"/>
+  <text x="250" y="92" text-anchor="middle" class="t t-xs t-b k-enl">EAPOL · RED LOCAL, SIN IP</text>
+  <text x="530" y="92" text-anchor="middle" class="t t-xs t-b k-apl">RADIUS · UDP 1812</text>
+
+  <line x1="110" y1="122" x2="388" y2="122" class="ln s-enl" style="stroke-width:2" marker-end="url(#a8f2-enl)"/>
+  <text x="120" y="115" class="t t-s">① EAPOL-Start · «aquí estoy»</text>
+  <line x1="390" y1="160" x2="112" y2="160" class="ln s-enl" style="stroke-width:2" marker-end="url(#a8f2-enl)"/>
+  <text x="380" y="153" text-anchor="end" class="t t-s">② EAP-Request/Identity</text>
+  <line x1="110" y1="200" x2="388" y2="200" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a8f2-enl)"/>
+  <text x="120" y="193" class="t t-s">③ Response/Identity · <tspan class="t-mono">anonymous@…</tspan></text>
+  <line x1="390" y1="240" x2="668" y2="240" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a8f2-apl)"/>
+  <text x="400" y="233" class="t t-s">④ Access-Request</text>
+  <text x="400" y="258" class="t t-s t-m"><tspan class="t-mono">EAP-Message</tspan> + <tspan class="t-mono">Message-Authenticator</tspan></text>
+
+  <line x1="670" y1="292" x2="392" y2="292" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a8f2-apl)"/>
+  <text x="660" y="285" text-anchor="end" class="t t-s">⑤ Access-Challenge · EAP-TLS (S) + <tspan class="t-mono">State</tspan></text>
+  <line x1="390" y1="314" x2="112" y2="314" class="ln s-enl" style="stroke-width:2" marker-end="url(#a8f2-enl)"/>
+  <text x="380" y="332" text-anchor="end" class="t t-s">EAP-Request/EAP-TLS · inicio</text>
+
+  <rect x="90" y="350" width="600" height="78" rx="8" class="caja" style="stroke-dasharray:4 4"/>
+  <line x1="110" y1="372" x2="388" y2="372" class="ln s-enl" marker-end="url(#a8f2-enl)"/>
+  <line x1="390" y1="372" x2="668" y2="372" class="ln s-apl" marker-end="url(#a8f2-apl)"/>
+  <line x1="670" y1="400" x2="392" y2="400" class="ln s-apl" marker-end="url(#a8f2-apl)"/>
+  <line x1="390" y1="400" x2="112" y2="400" class="ln s-enl" marker-end="url(#a8f2-enl)"/>
+  <text x="250" y="391" text-anchor="middle" class="t t-s t-m">Response</text>
+  <text x="530" y="391" text-anchor="middle" class="t t-s t-m">Request / Challenge</text>
+  <text x="390" y="420" text-anchor="middle" class="t t-s">⑥ rondas del método: Access-Request y Access-Challenge, siempre con el mismo <tspan class="t-mono">State</tspan></text>
+
+  <line x1="670" y1="462" x2="392" y2="462" class="ln s-apl" style="stroke-width:3" marker-end="url(#a8f2-apl)"/>
+  <text x="660" y="455" text-anchor="end" class="t t-s t-b">⑦ Access-Accept · EAP-Success · VLAN 130</text>
+  <text x="660" y="480" text-anchor="end" class="t t-s t-mono">MS-MPPE-Recv-Key · MS-MPPE-Send-Key</text>
+  <line x1="390" y1="506" x2="112" y2="506" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a8f2-enl)"/>
+  <text x="380" y="499" text-anchor="end" class="t t-s t-b">⑧ EAP-Success</text>
+  <line x1="110" y1="548" x2="388" y2="548" class="ln s-enl ln-d" style="stroke-width:2" marker-start="url(#a8f2-enl)" marker-end="url(#a8f2-enl)"/>
+  <text x="120" y="541" class="t t-s">⑨ saludo de cuatro pasos (EAPOL-Key)</text>
+  <text x="120" y="568" class="t t-s k-enl t-b">el puerto se abre: la laptop pide su IP</text>
+
+  <g class="t t-xs t-b">
+    <path d="M780 110v140" class="ln s-enl" style="stroke-width:3"/><text x="792" y="170" class="k-enl">IDENTIDAD</text><text x="792" y="184" class="t-m">1 + 1 ida</text><text x="792" y="198" class="t-m">y vuelta</text>
+    <path d="M780 282v150" class="ln s-apl" style="stroke-width:3"/><text x="792" y="350" class="k-apl">MÉTODO</text><text x="792" y="364" class="t-m">de 4 a 10 idas</text><text x="792" y="378" class="t-m">y vueltas</text>
+    <path d="M780 450v62" class="ln s-apl" style="stroke-width:3"/><text x="792" y="476" class="k-apl">DECISIÓN</text><text x="792" y="490" class="t-m">y claves</text>
+    <path d="M780 534v40" class="ln s-enl" style="stroke-width:3"/><text x="792" y="552" class="k-enl">CIFRADO</text><text x="792" y="566" class="t-m">2 idas y vueltas</text>
+  </g>
+  <text x="450" y="610" text-anchor="middle" class="t t-s t-m">El mensaje EAP es el mismo a los dos lados del punto de acceso; solo cambia el sobre: EAPOL a la izquierda, RADIUS a la derecha.</text>
+</svg></div><figcaption><b>Una autenticación EAP dentro de RADIUS.</b> Tres participantes: la laptop de Graciela (el suplicante), <code>AP-SEDE-07</code> (el autenticador) y <code>aaa-1</code> (el servidor); el tiempo corre hacia abajo. A la izquierda, entre la laptop y el punto de acceso, todo viaja en EAPOL; a la derecha, entre el punto de acceso y el servidor, en RADIUS por UDP 1812. ① La laptop manda EAPOL-Start. ② El punto de acceso pide la identidad. ③ La laptop contesta <code>anonymous@fibraejemplo.example</code> y ④ el punto de acceso la mete en un Access-Request con <code>EAP-Message</code> y <code>Message-Authenticator</code>. ⑤ <code>aaa-1</code> contesta con un Access-Challenge que trae el inicio de EAP-TLS y un <code>State</code>, y el punto de acceso se lo pasa a la laptop. ⑥ Siguen varias rondas del método, cada una un Access-Request y un Access-Challenge con el mismo <code>State</code>. ⑦ <code>aaa-1</code> manda el Access-Accept con EAP-Success, la VLAN 130 y las claves <code>MS-MPPE-Recv-Key</code> y <code>MS-MPPE-Send-Key</code>. ⑧ El punto de acceso le pasa el EAP-Success a la laptop y ⑨ los dos hacen el saludo de cuatro pasos con la clave recibida; recién entonces el puerto se abre. A la derecha, las fases y cuántas idas y vueltas cuesta cada una.</figcaption></figure><div class="lab" id="08-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Sigue el sobre</h3></div><p class="hint">Elige el método y la identidad externa, y avanza mensaje por mensaje por una autenticación de Graciela, de la laptop al punto de acceso y de ahí a <code>aaa-1</code>. En cada salto, mira qué puede leer el punto de acceso, qué puede leer un espía en el cable de la sede y qué viaja cerrado. Compara EAP-TLS con TLS 1.2, EAP-TLS con TLS 1.3 y PEAP: en uno de ellos, el nombre de Graciela se ve.</p><style>
+[id="08-lab-1"] svg{min-width:480px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="08-lab-1"] .a8a-part{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="08-lab-1"] .a8a-part.ap{fill:var(--c-enl-s);stroke:var(--c-enl)}
+[id="08-lab-1"] .a8a-part.srv{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="08-lab-1"] .a8a-pn{fill:var(--ink);font-size:13px;font-weight:700}
+[id="08-lab-1"] .a8a-ps{fill:var(--muted);font-size:11px}
+[id="08-lab-1"] .a8a-vida{stroke:var(--line);stroke-width:1.5;stroke-dasharray:3 5}
+[id="08-lab-1"] .a8a-zona{font-size:10px;letter-spacing:.06em;font-weight:700}
+[id="08-lab-1"] .a8a-h line{stroke:var(--muted);stroke-width:1.6}
+[id="08-lab-1"] .a8a-h path{fill:var(--muted)}
+[id="08-lab-1"] .a8a-h text{fill:var(--muted);font-size:11px}
+[id="08-lab-1"] .a8a-h.fut{opacity:.18}
+[id="08-lab-1"] .a8a-h.act line{stroke-width:3.2}
+[id="08-lab-1"] .a8a-h.act.enl line{stroke:var(--c-enl)}
+[id="08-lab-1"] .a8a-h.act.enl path{fill:var(--c-enl)}
+[id="08-lab-1"] .a8a-h.act.rad line{stroke:var(--c-apl)}
+[id="08-lab-1"] .a8a-h.act.rad path{fill:var(--c-apl)}
+[id="08-lab-1"] .a8a-h.act text{fill:var(--ink);font-weight:700}
+[id="08-lab-1"] .a8a-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+[id="08-lab-1"] .a8a-col{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--paper);font-size:.86rem;min-width:0}
+[id="08-lab-1"] .a8a-col h4{margin:0 0 6px;font-size:.78rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+[id="08-lab-1"] .a8a-col ul{margin:0;padding-left:1.1em}
+[id="08-lab-1"] .a8a-col li{margin:2px 0;overflow-wrap:anywhere}
+[id="08-lab-1"] .a8a-col.ap{border-color:var(--c-enl)}
+[id="08-lab-1"] .a8a-col.cerr{border-color:var(--good)}
+[id="08-lab-1"] .a8a-col li.mal{color:var(--warm);font-weight:600}
+[id="08-lab-1"] .a8a-col .vacio{color:var(--muted);font-style:italic}
+@media (max-width:560px){[id="08-lab-1"] .a8a-cols{grid-template-columns:1fr}}
+</style>
+<div class="opciones">
+  <label>Método
+    <select id="a8a-met">
+      <option value="tls12">EAP-TLS con TLS 1.2</option>
+      <option value="tls13">EAP-TLS con TLS 1.3</option>
+      <option value="peap">PEAP con MS-CHAPv2 adentro</option>
+    </select></label>
+  <label>Identidad externa
+    <select id="a8a-ext">
+      <option value="anon">anonymous@fibraejemplo.example</option>
+      <option value="real">graciela@fibraejemplo.example</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="a8a-ant">◀ Anterior</button>
+  <button type="button" id="a8a-sig" class="primary">Siguiente ▶</button>
+  <button type="button" id="a8a-ini">Volver al principio</button>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a8a-svg" viewBox="0 0 600 400" role="img" aria-label="Escalera de mensajes entre la laptop de Graciela, AP-SEDE-07 y aaa-1, con el paso actual resaltado"></svg></div>
+<div class="readout texto" id="a8a-out" aria-live="polite"></div>
+<div class="a8a-cols">
+  <div class="a8a-col ap"><h4>Lo que lee AP-SEDE-07</h4><ul id="a8a-ap"></ul></div>
+  <div class="a8a-col"><h4>Lo que ve un espía en el camino</h4><ul id="a8a-esp"></ul></div>
+  <div class="a8a-col cerr"><h4>Cerrado: solo las puntas</h4><ul id="a8a-cer"></ul></div>
+</div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira EAP dentro de RADIUS en una captura pública</h3></div><p>La página de capturas de ejemplo de Wireshark ofrece <code>radius_localhost.pcapng</code>, una captura hecha con FreeRADIUS y la herramienta <code>radtest</code> en una sola computadora: un usuario de prueba que se autentica con EAP-MD5, primero con una contraseña mala y después con la buena. Necesitas <b>Wireshark</b>, el analizador de tráfico gratuito (<a href="https://www.wireshark.org/download.html" target="_blank" rel="noopener">descarga</a>). Solo abres un archivo público.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -L -o radius_localhost.pcapng https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/radius_localhost.pcapng</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -L -o radius_localhost.pcapng https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/radius_localhost.pcapng</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Abre el archivo en Wireshark y escribe el filtro <code>eap</code>. Quedan los paquetes 1 a 8: dos intentos completos.</span></li><li><span>Abre el paquete 1 y despliega <i>RADIUS</i> y, dentro, el atributo <code>EAP-Message</code>: Wireshark muestra el mensaje EAP decodificado. Mira su código, su identificador y su tipo.</span></li><li><span>Abre el paquete 2 (Access-Challenge) y busca los atributos <code>EAP-Message</code>, <code>Message-Authenticator</code> y <code>State</code>. Copia el valor de <code>State</code>.</span></li><li><span>Abre el paquete 3 y busca otra vez <code>State</code>. Compara el identificador de RADIUS con el del paquete 1, y el identificador EAP con el del paquete 2.</span></li><li><span>Mira el último mensaje de cada intento: el 4 y el 8.</span></li></ol><p><b>Qué observar:</b> el <code>State</code> del paquete 3 es idéntico al del 2: así sabe el servidor que es la misma conversación. El identificador RADIUS sube de 103 a 104 porque cada Access-Request es un pedido nuevo, mientras que el identificador EAP de la respuesta repite el del pedido EAP que contesta (103): son dos contadores distintos, uno por sobre. El paquete 4 es un Access-Reject con un EAP-Failure de 4 bytes adentro; el 8, un Access-Accept con un EAP-Success. Todos los paquetes con <code>EAP-Message</code> llevan <code>Message-Authenticator</code>. Un detalle propio de <code>radtest</code>: también manda <code>User-Password</code>, algo que un punto de acceso real no hace con EAP. Al terminar, borra el archivo.</p></div></section>
+<section><h2>La identidad externa y la interna: por qué conviene anonymous@dominio</h2><div class="prose"><p>Vuelve al primer intercambio: el EAP-Response/Identity. Ese nombre viaja <b>en claro</b>: lo ve el punto de acceso, lo ve cualquiera que capture el Wi-Fi en el aire antes de que haya cifrado y lo ven todos los servidores por los que pase el pedido. Y a la vez cumple una función: el punto de acceso lo copia en el atributo <code>User-Name</code> del Access-Request, y los servidores lo usan para decidir a quién le toca autenticar.</p><p>Los métodos con túnel, que el <a href="09-metodos-con-tunel.html">capítulo 9</a> abre por dentro, permiten separar esos dos papeles en dos identidades:</p><ul><li>La <b>identidad externa</b> (<i>outer identity</i>): la que va en el EAP-Response/Identity, a la vista. Solo tiene que decir <b>a qué dominio</b> pertenece el usuario, porque eso es lo que necesitan los servidores para enrutar el pedido. En Fibra Ejemplo es <code>anonymous@fibraejemplo.example</code>.</li><li>La <b>identidad interna</b> (<i>inner identity</i>): la verdadera, <code>graciela@fibraejemplo.example</code>, que viaja dentro del túnel cifrado y solo ve <code>aaa-1</code>.</li></ul><p>La parte de la derecha de la arroba es el <b>realm</b> (dominio) del <b>NAI</b> (<i>Network Access Identifier</i>, identificador de acceso a la red), el formato <code>usuario@dominio</code> que el <a href="07-proxies-realms-y-radsec.html">capítulo 7</a> usa para enrutar pedidos entre organizaciones. La <b><a href="https://www.rfc-editor.org/rfc/rfc7542" target="_blank" rel="noopener">RFC 7542</a></b>, que define el NAI, recomienda justamente esto: que la identidad externa sea anónima, como <code>anonymous@dominio</code> o directamente <code>@dominio</code>, y que el nombre real vaya protegido adentro. Si Graciela viaja a otra ciudad y se conecta en la red de una organización amiga, el proxy de esa organización lee <code>fibraejemplo.example</code> y manda el pedido a <code>aaa-1</code>, sin enterarse de quién es.</p><p>¿Por qué no poner el nombre real afuera? Por <b>privacidad</b> (quién estuvo en qué piso o en qué aeropuerto lo puede anotar cualquiera con una antena), porque una lista de usuarios válidos es el primer paso para probar contraseñas y porque cada proxy en el camino guarda lo que ve.</p><p>Hay dos trampas. La primera: el servidor tiene que <b>comprobar que la identidad externa y la interna sean coherentes</b>, al menos en el dominio; si no, alguien podría poner <code>anonymous@otraempresa.example</code> afuera y una cuenta de Fibra Ejemplo adentro para confundir la contabilidad o las reglas de enrutamiento. La segunda es propia de <b>EAP-TLS</b> con <b>TLS 1.2</b>: ahí no hay túnel antes del certificado de la laptop, y ese certificado, que suele llevar el nombre de la persona, viaja en claro aunque la identidad externa sea anónima. Con TLS 1.3 el certificado de la laptop viaja cifrado; la <a href="https://www.rfc-editor.org/rfc/rfc9190" target="_blank" rel="noopener">RFC 9190</a> lo explica y el capítulo 9 lo compara.</p></div><figure class="fig fig-esquema" id="08-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 400" style="min-width:780px" role="img" aria-label="Quién ve qué nombre cuando Graciela se conecta en una organización amiga. Cuatro lugares: el aire del Wi-Fi, el punto de acceso de la organización amiga, su proxy RADIUS y aaa-1 en Fibra Ejemplo. La identidad externa anonymous@fibraejemplo.example se lee en los cuatro y no revela a la persona. La identidad interna graciela@fibraejemplo.example solo la abre aaa-1; en los otros tres va cerrada. Excepción: con EAP-TLS y TLS 1.2, el certificado de la laptop con el nombre de Graciela se ve en los cuatro lugares. Los proxies enrutan solo con lo que va después de la arroba.">
+  <defs>
+    <marker id="a8f3-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <path d="M240 34H930" class="ln" style="stroke-width:2" marker-end="url(#a8f3-fl)"/>
+  <text x="250" y="24" class="t t-s t-m">el pedido viaja hacia la casa del usuario: los proxies leen solo lo que va después de la arroba, <tspan class="t-mono">fibraejemplo.example</tspan></text>
+
+  <rect x="240" y="48" width="160" height="56" rx="8" class="caja"/><text x="320" y="72" text-anchor="middle" class="t t-b">Aire del Wi-Fi</text><text x="320" y="90" text-anchor="middle" class="t t-s t-m">cualquiera con antena</text>
+  <rect x="415" y="48" width="160" height="56" rx="8" class="c-enl"/><text x="495" y="72" text-anchor="middle" class="t t-b">Punto de acceso</text><text x="495" y="90" text-anchor="middle" class="t t-s">de la organización amiga</text>
+  <rect x="590" y="48" width="160" height="56" rx="8" class="c-apl"/><text x="670" y="72" text-anchor="middle" class="t t-b">Proxy RADIUS</text><text x="670" y="90" text-anchor="middle" class="t t-s">de la organización amiga</text>
+  <rect x="765" y="48" width="160" height="56" rx="8" class="d-sis"/><text x="845" y="72" text-anchor="middle" class="t t-b">aaa-1</text><text x="845" y="90" text-anchor="middle" class="t t-s">Fibra Ejemplo, el dueño</text>
+
+  <text x="20" y="144" class="t t-b">Identidad externa</text>
+  <text x="20" y="162" class="t t-s t-m">EAP-Response/Identity</text>
+  <text x="20" y="177" class="t t-s t-m">y <tspan class="t-mono">User-Name</tspan></text>
+  <g class="t t-s t-mono">
+    <rect x="240" y="126" width="160" height="56" rx="6" style="fill:var(--good-soft);stroke:var(--good)"/><text x="320" y="150" text-anchor="middle">anonymous@</text><text x="320" y="166" text-anchor="middle">fibraejemplo.example</text>
+    <rect x="415" y="126" width="160" height="56" rx="6" style="fill:var(--good-soft);stroke:var(--good)"/><text x="495" y="150" text-anchor="middle">anonymous@</text><text x="495" y="166" text-anchor="middle">fibraejemplo.example</text>
+    <rect x="590" y="126" width="160" height="56" rx="6" style="fill:var(--good-soft);stroke:var(--good)"/><text x="670" y="150" text-anchor="middle">anonymous@</text><text x="670" y="166" text-anchor="middle">fibraejemplo.example</text>
+    <rect x="765" y="126" width="160" height="56" rx="6" style="fill:var(--good-soft);stroke:var(--good)"/><text x="845" y="150" text-anchor="middle">anonymous@</text><text x="845" y="166" text-anchor="middle">fibraejemplo.example</text>
+  </g>
+
+  <text x="20" y="222" class="t t-b">Identidad interna</text>
+  <text x="20" y="240" class="t t-s t-m">dentro del túnel</text>
+  <text x="20" y="255" class="t t-s t-m">(PEAP, TTLS, TEAP)</text>
+  <g class="t t-s">
+    <rect x="240" y="204" width="160" height="56" rx="6" class="caja"/><text x="320" y="228" text-anchor="middle" class="t-m">cerrado</text><text x="320" y="244" text-anchor="middle" class="t-m">bytes cifrados</text>
+    <rect x="415" y="204" width="160" height="56" rx="6" class="caja"/><text x="495" y="228" text-anchor="middle" class="t-m">cerrado</text><text x="495" y="244" text-anchor="middle" class="t-m">lo lleva sin abrir</text>
+    <rect x="590" y="204" width="160" height="56" rx="6" class="caja"/><text x="670" y="228" text-anchor="middle" class="t-m">cerrado</text><text x="670" y="244" text-anchor="middle" class="t-m">lo reenvía sin abrir</text>
+    <rect x="765" y="204" width="160" height="56" rx="6" class="d-sis"/><text x="845" y="228" text-anchor="middle" class="t-mono t-b">graciela@</text><text x="845" y="244" text-anchor="middle" class="t-mono t-b">fibraejemplo.example</text>
+  </g>
+
+  <text x="20" y="300" class="t t-b">EAP-TLS con TLS 1.2</text>
+  <text x="20" y="318" class="t t-s t-m">certificado de la laptop</text>
+  <text x="20" y="333" class="t t-s t-m">(la excepción)</text>
+  <g class="t t-s">
+    <rect x="240" y="282" width="160" height="56" rx="6" style="fill:var(--warm-soft);stroke:var(--warm)"/><text x="320" y="306" text-anchor="middle">certificado a la vista</text><text x="320" y="322" text-anchor="middle" class="t-mono">CN=Graciela …</text>
+    <rect x="415" y="282" width="160" height="56" rx="6" style="fill:var(--warm-soft);stroke:var(--warm)"/><text x="495" y="306" text-anchor="middle">certificado a la vista</text><text x="495" y="322" text-anchor="middle" class="t-mono">CN=Graciela …</text>
+    <rect x="590" y="282" width="160" height="56" rx="6" style="fill:var(--warm-soft);stroke:var(--warm)"/><text x="670" y="306" text-anchor="middle">certificado a la vista</text><text x="670" y="322" text-anchor="middle" class="t-mono">CN=Graciela …</text>
+    <rect x="765" y="282" width="160" height="56" rx="6" style="fill:var(--warm-soft);stroke:var(--warm)"/><text x="845" y="306" text-anchor="middle">lo verifica</text><text x="845" y="322" text-anchor="middle" class="t-mono">CN=Graciela …</text>
+  </g>
+  <text x="480" y="376" text-anchor="middle" class="t t-s t-m">Verde: se ve, pero no revela a la persona. Naranja: revela el nombre. Con TLS 1.3 (RFC 9190), el certificado de la laptop viaja cifrado.</text>
+</svg></div><figcaption><b>Quién ve qué nombre.</b> Una fila con cuatro lugares por los que pasa la autenticación de Graciela cuando se conecta en una organización amiga: el aire del Wi-Fi, el punto de acceso de esa organización, su proxy RADIUS y <code>aaa-1</code> en Fibra Ejemplo. Debajo de cada uno, dos casillas: la identidad externa, <code>anonymous@fibraejemplo.example</code>, que todos pueden leer (en verde, porque no revela a la persona), y la identidad interna, <code>graciela@fibraejemplo.example</code>, que solo <code>aaa-1</code> abre (en las demás casillas dice «cerrado»). Una tercera fila, en naranja, muestra la excepción de EAP-TLS con TLS 1.2: el certificado de la laptop, con el nombre de Graciela, a la vista en las cuatro casillas. Una flecha arriba indica que los proxies enrutan solo con lo que está a la derecha de la arroba.</figcaption></figure></section>
+<section><h2>Las claves que deja EAP: de la autenticación al cifrado del enlace</h2><div class="prose"><p>Hasta aquí, EAP parece un protocolo para decir «sí» o «no». Pero en el Wi-Fi empresarial deja algo más valioso: <b>una clave secreta que conocen solo la laptop y el servidor</b>, nacida durante la autenticación. Con ella se cifra después todo el tráfico entre la laptop y el punto de acceso, y cada empleado termina con una clave distinta, a diferencia del Wi-Fi de la casa, donde todos comparten la contraseña de la red.</p><p>La <b><a href="https://www.rfc-editor.org/rfc/rfc5247" target="_blank" rel="noopener">RFC 5247</a></b> describe esa jerarquía de claves. Todo método que sirva para redes inalámbricas termina con dos claves:</p><ul><li>La <b>MSK</b> (<i>Master Session Key</i>, clave maestra de sesión): al menos 64 bytes. Es la que se le entrega al autenticador para que cifre el enlace.</li><li>La <b>EMSK</b> (<i>Extended Master Session Key</i>, clave maestra de sesión extendida): otros 64 bytes como mínimo, que <b>nunca salen</b> del servidor ni de la laptop. Queda reservada para usos futuros, como derivar otras claves.</li></ul><p>Lo notable es que la laptop y <code>aaa-1</code> <b>calculan la MSK por separado</b>, cada uno a partir de lo que intercambiaron en el método (en EAP-TLS, del saludo TLS), y llegan al mismo resultado sin que la clave haya viajado nunca entre ellos. El que no la tiene es el punto de acceso, que no entendió nada del método. Por eso el servidor, al final, se la manda dentro del Access-Accept.</p><p>¿Cómo viaja esa clave? En dos atributos de fabricante (el atributo 26 del <a href="04-autorizar-con-atributos.html">capítulo 4</a>) que definió Microsoft hace décadas y que todo el mundo adoptó: <b><code>MS-MPPE-Recv-Key</code></b> (subatributo 17) y <b><code>MS-MPPE-Send-Key</code></b> (subatributo 16), con el número de fabricante 311 de Microsoft, descritos en la <a href="https://www.rfc-editor.org/rfc/rfc2548" target="_blank" rel="noopener">RFC 2548</a>. La <a href="https://www.rfc-editor.org/rfc/rfc5216" target="_blank" rel="noopener">RFC 5216</a> fija el reparto para EAP-TLS: los primeros 32 bytes de la MSK van en <code>MS-MPPE-Recv-Key</code> y los 32 siguientes, en <code>MS-MPPE-Send-Key</code>. Las dos van <b>ocultas</b> con el secreto compartido del punto de acceso y el autenticador del pedido, con el mismo tipo de cálculo con MD5 que oculta <code>User-Password</code>.</p><p>Con la clave en la mano, el punto de acceso y la laptop la convierten en la <b>PMK</b> (<i>Pairwise Master Key</i>, clave maestra por pareja), los primeros 32 bytes de la MSK, y con ella hacen el <b>saludo de cuatro pasos</b> (<i>4-way handshake</i>), del que salen las claves que cifran cada trama. Ese saludo y las claves del Wi-Fi están en el <a href="10-ochocientos-dos-uno-x.html">capítulo 10</a>.</p></div><figure class="fig fig-esquema" id="08-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 450" style="min-width:780px" role="img" aria-label="De la autenticación a la clave del Wi-Fi. La laptop de Graciela y aaa-1 terminan el método EAP-TLS y cada uno calcula por su cuenta la MSK de 64 bytes y la EMSK de 64 bytes; la EMSK se queda en cada punta. aaa-1 parte la MSK en dos mitades de 32 bytes, las oculta con el secreto compartido de AP-SEDE-07 y las manda en el Access-Accept como MS-MPPE-Recv-Key, bytes 0 a 31, y MS-MPPE-Send-Key, bytes 32 a 63. AP-SEDE-07 las recupera, toma los primeros 32 bytes como PMK y hace con la laptop el saludo de cuatro pasos, del que sale la clave que cifra sus tramas. Advertencia: entre el punto de acceso y el servidor, la clave está protegida solo por el secreto compartido y MD5.">
+  <defs>
+    <marker id="a8f4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a8f4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+  </defs>
+  <rect x="20" y="20" width="200" height="54" rx="10" class="caja"/><text x="120" y="44" text-anchor="middle" class="t t-b">Laptop de Graciela</text><text x="120" y="62" text-anchor="middle" class="t t-s t-m">suplicante</text>
+  <rect x="380" y="20" width="200" height="54" rx="10" class="c-enl"/><text x="480" y="44" text-anchor="middle" class="t t-b">AP-SEDE-07</text><text x="480" y="62" text-anchor="middle" class="t t-s">autenticador</text>
+  <rect x="740" y="20" width="200" height="54" rx="10" class="c-apl"/><text x="840" y="44" text-anchor="middle" class="t t-b">aaa-1</text><text x="840" y="62" text-anchor="middle" class="t t-s">servidor</text>
+
+  <path d="M120 74V96H840V74" class="ln ln-d"/>
+  <rect x="300" y="86" width="360" height="22" rx="4" class="caja"/>
+  <text x="480" y="101" text-anchor="middle" class="t t-s">método EAP-TLS: el punto de acceso lo lleva sin entenderlo</text>
+
+  
+  <rect x="20" y="132" width="200" height="40" rx="6" class="d-sis"/><text x="120" y="157" text-anchor="middle" class="t t-s t-b k-sis">MSK · 64 bytes</text>
+  <rect x="20" y="180" width="200" height="40" rx="6" class="caja apagado"/><text x="120" y="205" text-anchor="middle" class="t t-s">EMSK · 64 B · no sale</text>
+  <text x="120" y="240" text-anchor="middle" class="t t-s t-m">calculadas del saludo TLS</text>
+  
+  <rect x="740" y="132" width="200" height="40" rx="6" class="d-sis"/><text x="840" y="157" text-anchor="middle" class="t t-s t-b k-sis">MSK · 64 bytes</text>
+  <rect x="740" y="180" width="200" height="40" rx="6" class="caja apagado"/><text x="840" y="205" text-anchor="middle" class="t t-s">EMSK · 64 B · no sale</text>
+  <text x="840" y="240" text-anchor="middle" class="t t-s t-m">la misma, sin haberla enviado</text>
+
+  
+  <rect x="740" y="264" width="100" height="34" rx="5" class="d-sis"/><text x="790" y="285" text-anchor="middle" class="t t-s t-mono">0 a 31</text>
+  <rect x="840" y="264" width="100" height="34" rx="5" class="d-sis" style="opacity:.6"/><text x="890" y="285" text-anchor="middle" class="t t-s t-mono">32 a 63</text>
+  <path d="M840 248v14" class="ln"/>
+
+  
+  <line x1="740" y1="300" x2="584" y2="300" class="ln s-apl" style="stroke-width:3" marker-end="url(#a8f4-apl)"/>
+  <rect x="380" y="256" width="200" height="98" rx="8" class="c-apl"/>
+  <text x="390" y="276" class="t t-s t-b">Access-Accept · EAP-Success</text>
+  <text x="390" y="296" class="t t-s t-mono">MS-MPPE-Recv-Key</text><text x="390" y="310" class="t t-s">(17) = MSK 0 a 31</text>
+  <text x="390" y="330" class="t t-s t-mono">MS-MPPE-Send-Key</text><text x="390" y="344" class="t t-s">(16) = MSK 32 a 63</text>
+  <text x="662" y="326" text-anchor="middle" class="t t-s">fabricante 311,</text>
+  <text x="662" y="341" text-anchor="middle" class="t t-s">ocultas con el secreto</text>
+  <text x="662" y="356" text-anchor="middle" class="t t-s">y MD5</text>
+
+  
+  <rect x="380" y="372" width="200" height="34" rx="5" class="c-enl"/><text x="480" y="393" text-anchor="middle" class="t t-s t-b">PMK = MSK 0 a 31</text>
+  <line x1="378" y1="389" x2="224" y2="389" class="ln s-enl ln-d" style="stroke-width:2.4" marker-start="url(#a8f4-enl)" marker-end="url(#a8f4-enl)"/>
+  <text x="300" y="380" text-anchor="middle" class="t t-s">saludo de</text>
+  <text x="300" y="406" text-anchor="middle" class="t t-s">cuatro pasos</text>
+  <rect x="20" y="372" width="200" height="34" rx="5" class="c-enl"/><text x="120" y="393" text-anchor="middle" class="t t-s t-b">clave que cifra las tramas</text>
+  <path d="M120 250v116" class="ln ln-d"/>
+
+  <rect x="600" y="372" width="340" height="60" rx="6" style="fill:var(--warm-soft);stroke:var(--warm)"/>
+  <text x="612" y="394" class="t t-s t-b">Entre el punto de acceso y aaa-1, la clave del</text>
+  <text x="612" y="410" class="t t-s t-b">Wi-Fi viaja protegida solo por el secreto</text>
+  <text x="612" y="426" class="t t-s t-b">compartido y MD5 (capítulo 5).</text>
+  <text x="20" y="440" class="t t-s t-m">Cada laptop tiene su propia MSK: cada empleado termina con una clave distinta.</text>
+</svg></div><figcaption><b>De la autenticación a la clave del Wi-Fi.</b> De izquierda a derecha. En los extremos, la laptop de Graciela y <code>aaa-1</code> terminan el método (EAP-TLS) y cada uno calcula por su cuenta la MSK de 64 bytes y la EMSK de 64 bytes; la EMSK se queda en cada punta (en gris: «no sale»). En el centro, <code>aaa-1</code> parte la MSK en dos mitades de 32 bytes, las oculta con el secreto compartido de <code>AP-SEDE-07</code> y las manda en el Access-Accept como <code>MS-MPPE-Recv-Key</code> (bytes 0 a 31) y <code>MS-MPPE-Send-Key</code> (bytes 32 a 63). A la derecha, <code>AP-SEDE-07</code> las recupera, toma los primeros 32 bytes como PMK y hace con la laptop el saludo de cuatro pasos, del que sale la clave que cifra sus tramas. Abajo, una advertencia en naranja: en el tramo entre el punto de acceso y el servidor, la clave del Wi-Fi está protegida solo por el secreto compartido y MD5.</figcaption></figure><div class="prose"><p>La clave que va a cifrar el Wi-Fi de Graciela viaja del servidor al punto de acceso protegida por el mismo esquema viejo del <a href="05-el-secreto-compartido.html">capítulo 5</a>. Quien capture ese Access-Accept y conozca o adivine el secreto del punto de acceso puede recuperar la clave y descifrar el Wi-Fi de esa sesión. Es una razón más para que el tramo entre los puntos de acceso y RADIUS vaya por una red de gestión cerrada y, cuando sale de ella, por RadSec (<a href="07-proxies-realms-y-radsec.html">capítulo 7</a>); y para que el secreto de los puntos de acceso sea largo y aleatorio. En los ejemplos de este curso es <code>lab-secreto-ap-sede</code>, que es de laboratorio y no protegería nada en una red real.</p></div></section>
+<section><h2>Fragmentación: certificados que no caben en un paquete</h2><div class="prose"><p>Queda un problema práctico que en la operación aparece seguido. En EAP-TLS, el servidor manda su certificado y la cadena de autoridades que lo firmó, y la laptop manda el suyo. Juntos, esos mensajes TLS pueden medir de 2.000 a más de 5.000 bytes. Pero el tramo entre la laptop y el punto de acceso no admite tramas tan grandes, y la <a href="https://www.rfc-editor.org/rfc/rfc3748" target="_blank" rel="noopener">RFC 3748</a> solo garantiza que cualquier lugar por donde pase EAP acepte mensajes de <b>1.020 bytes</b>. EAP no fragmenta por su cuenta: cada método tiene que resolverlo.</p><p>EAP-TLS lo resuelve en la <a href="https://www.rfc-editor.org/rfc/rfc5216" target="_blank" rel="noopener">RFC 5216</a> con tres marcas, tres bits en un byte de <b>banderas</b> (<i>flags</i>) que va justo después del tipo:</p><ul><li><b>L</b> (<i>Length included</i>, largo incluido): «en este fragmento te digo cuánto mide el mensaje TLS completo». Va en el primer fragmento, seguido de 4 bytes con el largo total.</li><li><b>M</b> (<i>More fragments</i>, más fragmentos): «hay más; espera». Va en todos los fragmentos menos el último.</li><li><b>S</b> (<i>Start</i>, inicio): «empecemos EAP-TLS». Va solo en el primer pedido del servidor.</li></ul><p>Como EAP va en paso cerrado, cada fragmento necesita una respuesta antes de que salga el siguiente. La respuesta es un <b>acuse</b> (<i>acknowledgment</i>): un EAP-Response de tipo EAP-TLS sin datos. Un certificado de 3.000 bytes partido en fragmentos de 1.000 son tres idas y vueltas solo para entregarlo. El tamaño del fragmento lo elige el servidor, a veces con ayuda del atributo <code>Framed-MTU</code> que le manda el punto de acceso; FreeRADIUS, por ejemplo, usa por omisión fragmentos de 1.024 bytes.</p><p>Del lado de RADIUS hay un segundo nivel de partición: cada fragmento EAP de unos 1.000 bytes no cabe en un solo atributo de 253, así que viaja en cuatro o cinco atributos <code>EAP-Message</code> seguidos dentro del mismo Access-Challenge. Y un paquete RADIUS no puede pasar de <b>4.096 bytes</b>, lo que pone un techo a lo que se puede mandar de una vez.</p></div><figure class="fig fig-comparacion" id="08-diagrama-5"><div class="lienzo"><svg viewBox="0 0 960 430" style="min-width:780px" role="img" aria-label="Un certificado de 3.000 bytes en tres niveles. Arriba, el mensaje TLS completo del servidor, una barra de 3.000 bytes. En el medio, la misma barra partida en tres fragmentos EAP-TLS de 1.000 bytes: el primero con las banderas L y M y los 4 bytes del largo total, el segundo con M, el tercero sin banderas; entre cada uno, el acuse vacío de la laptop. Abajo, el primer fragmento como Access-Challenge: cuatro atributos EAP-Message de 253, 253, 253 y 251 bytes, más Message-Authenticator y State. La cuenta: tres Access-Challenge y tres Access-Request solo para el certificado, con unos 1.100 bytes por paquete UDP.">
+  <text x="20" y="26" class="t t-xs t-b t-m">1 · EL MENSAJE TLS DEL SERVIDOR</text>
+  <rect x="20" y="36" width="720" height="34" rx="5" class="c-apl"/>
+  <text x="380" y="58" text-anchor="middle" class="t t-s t-b">ServerHello + certificado de aaa-1 + cadena de autoridades · 3.000 bytes</text>
+
+  <text x="20" y="104" class="t t-xs t-b t-m">2 · PARTIDO EN FRAGMENTOS EAP-TLS (RFC 5216)</text>
+  <rect x="20" y="114" width="232" height="40" rx="5" class="d-sis"/>
+  <text x="136" y="132" text-anchor="middle" class="t t-s t-b k-sis">fragmento 1 · 1.000 B</text>
+  <text x="136" y="147" text-anchor="middle" class="t t-s t-mono">banderas L M · largo = 3000</text>
+  <rect x="264" y="114" width="232" height="40" rx="5" class="d-sis"/>
+  <text x="380" y="132" text-anchor="middle" class="t t-s t-b k-sis">fragmento 2 · 1.000 B</text>
+  <text x="380" y="147" text-anchor="middle" class="t t-s t-mono">bandera M</text>
+  <rect x="508" y="114" width="232" height="40" rx="5" class="d-sis"/>
+  <text x="624" y="132" text-anchor="middle" class="t t-s t-b k-sis">fragmento 3 · 1.000 B</text>
+  <text x="624" y="147" text-anchor="middle" class="t t-s t-mono">sin banderas: el último</text>
+  <g class="t t-s t-m">
+    <path d="M258 158v8" class="ln"/><text x="258" y="180" text-anchor="middle">acuse</text>
+    <path d="M502 158v8" class="ln"/><text x="502" y="180" text-anchor="middle">acuse</text>
+  </g>
+  <text x="20" y="202" class="t t-s t-m">entre fragmento y fragmento, la laptop contesta un EAP-Response vacío: el acuse</text>
+
+  <text x="20" y="228" class="t t-xs t-b t-m">3 · EL FRAGMENTO 1 DENTRO DE UN ACCESS-CHALLENGE</text>
+  <rect x="20" y="236" width="56" height="50" rx="4" class="c-apl"/><text x="48" y="258" text-anchor="middle" class="t t-s">cabecera</text><text x="48" y="274" text-anchor="middle" class="t t-s">20 B</text>
+  <rect x="80" y="236" width="140" height="50" rx="4" class="d-sis"/><text x="150" y="256" text-anchor="middle" class="t t-s t-mono">EAP-Message</text><text x="150" y="274" text-anchor="middle" class="t t-s">253 B</text>
+  <rect x="224" y="236" width="140" height="50" rx="4" class="d-sis"/><text x="294" y="256" text-anchor="middle" class="t t-s t-mono">EAP-Message</text><text x="294" y="274" text-anchor="middle" class="t t-s">253 B</text>
+  <rect x="368" y="236" width="140" height="50" rx="4" class="d-sis"/><text x="438" y="256" text-anchor="middle" class="t t-s t-mono">EAP-Message</text><text x="438" y="274" text-anchor="middle" class="t t-s">253 B</text>
+  <rect x="512" y="236" width="140" height="50" rx="4" class="d-sis"/><text x="582" y="256" text-anchor="middle" class="t t-s t-mono">EAP-Message</text><text x="582" y="274" text-anchor="middle" class="t t-s">251 B</text>
+  <rect x="656" y="236" width="42" height="50" rx="4" class="c-apl"/><text x="677" y="266" text-anchor="middle" class="t t-s">M-A</text>
+  <rect x="700" y="236" width="40" height="50" rx="4" class="c-apl"/><text x="720" y="266" text-anchor="middle" class="t t-s">State</text>
+  <path d="M80 300h572" class="ln"/>
+  <text x="366" y="318" text-anchor="middle" class="t t-s">1.010 bytes de EAP (1.000 de TLS + cabecera, tipo, banderas y largo) que el servidor pega en orden</text>
+  <text x="20" y="352" class="t t-s t-m"><tspan class="t-mono">M-A</tspan> = <tspan class="t-mono">Message-Authenticator</tspan>, obligatorio en todo paquete con <tspan class="t-mono">EAP-Message</tspan>. Ningún valor de atributo pasa de 253 bytes</text>
+  <text x="20" y="368" class="t t-s t-m">y ningún paquete RADIUS pasa de 4.096.</text>
+
+  <rect x="770" y="36" width="170" height="332" rx="8" class="caja"/>
+  <text x="855" y="62" text-anchor="middle" class="t t-b">La cuenta</text>
+  <text x="784" y="94" class="t t-s">Rondas solo para</text>
+  <text x="784" y="110" class="t t-s">el certificado:</text>
+  <text x="855" y="140" text-anchor="middle" class="t t-b k-apl">3 Challenge</text>
+  <text x="855" y="160" text-anchor="middle" class="t t-b k-apl">+ 3 Request</text>
+  <text x="784" y="196" class="t t-s">Cada paquete UDP:</text>
+  <text x="855" y="226" text-anchor="middle" class="t t-b">≈ 1.100 bytes</text>
+  <text x="784" y="258" class="t t-s">por debajo de los</text>
+  <text x="784" y="274" class="t t-s">1.500 de una trama:</text>
+  <text x="784" y="290" class="t t-s">la red no tiene que</text>
+  <text x="784" y="306" class="t t-s">fragmentar IP.</text>
+  <text x="784" y="338" class="t t-s t-m">Con fragmentos más</text>
+  <text x="784" y="354" class="t t-s t-m">chicos, más rondas.</text>
+  <text x="480" y="416" text-anchor="middle" class="t t-s t-m">Dos particiones distintas: EAP-TLS parte el mensaje en fragmentos; RADIUS parte cada fragmento en atributos de 253 bytes.</text>
+</svg></div><figcaption><b>Un certificado de 3.000 bytes, en tres niveles.</b> Arriba, el mensaje TLS completo del servidor: su certificado y la cadena, una barra de 3.000 bytes. En el medio, la misma barra partida en tres fragmentos EAP-TLS de 1.000 bytes: el primero con las banderas L y M y los 4 bytes del largo total, el segundo con M, el tercero sin banderas; entre cada uno, el acuse vacío de la laptop. Abajo, el primer fragmento ampliado como Access-Challenge: cuatro atributos <code>EAP-Message</code> (253 + 253 + 253 + 251 bytes) seguidos de <code>Message-Authenticator</code> y <code>State</code>. A la derecha, la cuenta: tres Access-Challenge y tres Access-Request solo para el certificado, y unos 1.100 bytes por paquete UDP, por debajo del tamaño en que la red empieza a fragmentar IP.</figcaption></figure><div class="prose"><p>Ese último detalle explica una falla clásica. Si el servidor elige fragmentos demasiado grandes, el paquete UDP con el Access-Challenge pasa de los 1.500 bytes de una trama Ethernet y la red lo parte en fragmentos IP. Hay cortafuegos y enlaces que descartan esos fragmentos, y entonces la autenticación avanza bien dos o tres rondas y se queda muda justo cuando llega el certificado. En el registro del servidor se ve como un Access-Challenge que sale y un Access-Request que nunca vuelve; en la laptop, como un «no se puede conectar a esta red» sin más explicación.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región migró el Wi-Fi de sus oficinas de contraseña compartida a EAP-TLS. En la primera sucursal remota, la mitad de las laptops no conectaba: el registro mostraba siempre la conversación cortada en la misma ronda. El nuevo certificado del servidor venía con una cadena de dos autoridades intermedias y la respuesta superaba los 1.500 bytes; un enlace de la sucursal descartaba los fragmentos IP. La solución tuvo dos partes: bajar el tamaño de fragmento de EAP en el servidor a unos 1.000 bytes y quitar de la cadena una intermedia que no hacía falta. La lección: en EAP-TLS, el tamaño del certificado es un parámetro de red.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Parte un certificado en fragmentos EAP-TLS</h3></div><p>El proyecto de ejemplo del curso, <code>aaa-ejemplo</code> (<a href="https://aaramirez.github.io/radius-y-aaa/aaa-ejemplo.zip" target="_blank" rel="noopener">descarga</a>), trae en <code>eap/eap.py</code> las piezas de EAP, EAP-TLS y EAPOL, y en <code>eap/certificados.py</code> una fábrica de certificados de laboratorio que nunca deben usarse fuera de él. Vas a generar el certificado de <code>aaa-1</code> y el de su autoridad, partirlos como lo haría el servidor y ver cuántos atributos <code>EAP-Message</code> ocupa cada fragmento. Todo corre en tu computadora. Instala el proyecto con su entorno virtual, como dice su <code>README.md</code>, y guarda este programa como <code>fragmentos.py</code> en la carpeta principal del proyecto, junto a <code>eap/</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import sys, tempfile</span>
+<span class="ln">from cryptography import x509</span>
+<span class="ln">from cryptography.hazmat.primitives.serialization import Encoding</span>
+<span class="ln">from eap.certificados import generar</span>
+<span class="ln">from eap.eap import Eap, REQUEST, TLS, fragmentar, en_atributos</span>
+<span class="ln"></span>
+<span class="ln">tamano = int(sys.argv[1]) if len(sys.argv) &gt; 1 else 1000</span>
+<span class="ln">with tempfile.TemporaryDirectory() as carpeta:</span>
+<span class="ln">    rutas = generar(carpeta)</span>
+<span class="ln">    certs = [x509.load_pem_x509_certificate(rutas[k].read_bytes()) for k in ("servidor", "ca")]</span>
+<span class="ln">    tls = b"".join(c.public_bytes(Encoding.DER) for c in certs)</span>
+<span class="ln">print(f"Certificado de aaa-1 + autoridad de laboratorio: {len(tls)} bytes, fragmentos de {tamano}")</span>
+<span class="ln">for i, datos in enumerate(fragmentar(tls, tamano), start=1):</span>
+<span class="ln">    eap = Eap(REQUEST, 40 + i, TLS, datos)</span>
+<span class="ln">    crudo = eap.a_bytes()</span>
+<span class="ln">    trozos = en_atributos(crudo)</span>
+<span class="ln">    print(f"Access-Challenge {i}: {eap.describir():40} {len(crudo):5} B de EAP en {len(trozos)} EAP-Message {[len(t) for t in trozos]}")</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>.venv\Scripts\Activate.ps1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python fragmentos.py</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python fragmentos.py 300</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python fragmentos.py</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python fragmentos.py 300</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera corrida, con fragmentos de 1.000 bytes, anota cuánto mide la cadena y en cuántos <code>EAP-Message</code> viaja.</span></li><li><span>En la segunda, con fragmentos de 300, cuenta los Access-Challenge y mira las banderas de cada uno: <code>[LM]</code>, <code>[M]</code> o <code>[-]</code>.</span></li><li><span>Compara en cada fragmento los bytes de EAP con los de TLS y explica la diferencia.</span></li></ol><p><b>Qué observar:</b> los certificados de laboratorio usan curvas elípticas y la cadena mide menos de 1.000 bytes, así que con fragmentos de 1.000 cabe en un solo mensaje, sin banderas, aunque ocupa cuatro <code>EAP-Message</code>, porque ninguno pasa de 253 bytes. Con fragmentos de 300 salen cuatro Access-Challenge: el primero con L y M (y 4 bytes más con el largo total), los del medio con M y el último sin banderas, y cada uno costaría además un acuse de la laptop. Una cadena RSA con dos intermedias puede pesar 3.000 bytes: cuenta sus rondas.</p></div><div class="ml"><b>En la práctica</b><p>Cuando un empleado dice «el Wi-Fi no me deja entrar», el registro del servidor AAA cuenta la historia ronda por ronda. Si no hay ningún Access-Request con su nombre, el problema está antes de EAP: la laptop no encuentra la red o el punto de acceso no llega a RADIUS. Si hay un Access-Request con la identidad y después nada, mira el método: quizás el servidor propuso uno que la laptop no tiene y ella contestó Nak con una lista sin nada en común. Si la conversación avanza y se corta siempre en la misma ronda, piensa en la fragmentación. Y si termina en un Access-Reject con EAP-Failure, el método habló hasta el final y dijo que no: certificado vencido, contraseña equivocada o una política que no deja entrar. Los diagnósticos completos están en el <a href="16-operar-escalar-y-proteger.html">capítulo 16</a>.</p></div><div class="prose"><p>Lo que te llevas: <b>EAP separa el transporte del método: el equipo de red lleva el sobre y solo el servidor y el usuario lo abren.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuáles son los cuatro códigos de EAP y quién manda cada uno?</summary><p>1 Request (lo manda el servidor, o el autenticador al pedir la identidad), 2 Response (el suplicante), 3 Success y 4 Failure (el servidor, a través del autenticador).</p></details><details><summary>¿Qué hace la laptop si el servidor le propone un método que no sabe hacer?</summary><p>Contesta con un Nak (tipo 3) que lleva la lista de los métodos que sí acepta; el servidor elige uno de esa lista que también sepa hacer o, si no hay ninguno en común, manda un EAP-Failure.</p></details><details><summary>¿Para qué sirve el atributo <code>State</code> en una autenticación EAP por RADIUS?</summary><p>Para que el servidor sepa a qué conversación pertenece cada Access-Request: lo pone en cada Access-Challenge y el punto de acceso lo devuelve igual en el pedido siguiente.</p></details><details><summary>¿Por qué Blast-RADIUS no afecta a las autenticaciones con EAP?</summary><p>Porque la <a href="https://www.rfc-editor.org/rfc/rfc3579" target="_blank" rel="noopener">RFC 3579</a> obliga a poner <code>Message-Authenticator</code> en todo paquete con <code>EAP-Message</code> y a descartar los que llegan sin él; esa firma HMAC impide falsificar la respuesta.</p></details><details><summary>¿Por qué conviene una identidad externa como <code>anonymous@fibraejemplo.example</code>?</summary><p>Porque viaja en claro y la leen el punto de acceso, los proxies y cualquiera que capture el aire; basta con el dominio para enrutar el pedido, y el nombre real va protegido dentro del túnel.</p></details><details><summary>Un certificado de 3.000 bytes se manda en fragmentos de 1.000. ¿Cuántas idas y vueltas EAP cuesta entregarlo y por qué?</summary><p>Tres: cada fragmento va en un pedido y la laptop contesta cada uno con un acuse vacío antes de que salga el siguiente, porque EAP va en paso cerrado.</p></details><details><summary>¿Por qué EAP-MD5 no sirve para el Wi-Fi empresarial?</summary><p>Porque no autentica al servidor y no genera claves: el Wi-Fi necesita la MSK para cifrar el enlace.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la autenticación de clave por pareja y en qué se diferencia el Wi-Fi WPA2-Personal, con contraseña compartida, del Enterprise?<small>Pista: busca «WPA2 Personal vs Enterprise PSK PMK».</small></li><li>¿Qué es la MTU, por qué una trama Ethernet suele llevar como máximo 1.500 bytes y qué pasa con un paquete IP más grande?<small>Pista: busca «MTU fragmentación IP 1500 bytes».</small></li><li>¿Qué es un HMAC y por qué MD5 sigue siendo aceptable dentro de un HMAC aunque no lo sea como función de resumen sola?<small>Pista: busca «HMAC-MD5 security <a href="https://www.rfc-editor.org/rfc/rfc6151" target="_blank" rel="noopener">RFC 6151</a>».</small></li><li>¿Qué usos tiene hoy la EMSK, la clave que nunca sale del servidor ni del equipo?<small>Pista: busca «EMSK root key <a href="https://www.rfc-editor.org/rfc/rfc5295" target="_blank" rel="noopener">RFC 5295</a>».</small></li><li>¿Por qué muchos protocolos usan el número de fabricante de Microsoft (311) aunque no tengan nada que ver con Microsoft?<small>Pista: busca la historia de MPPE y «<a href="https://www.rfc-editor.org/rfc/rfc2548" target="_blank" rel="noopener">RFC 2548</a> MS-MPPE keys 802.1X».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc3748" target="_blank" rel="noopener">RFC 3748: Extensible Authentication Protocol (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc3579" target="_blank" rel="noopener">RFC 3579: RADIUS Support for EAP (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5216" target="_blank" rel="noopener">RFC 5216: The EAP-TLS Authentication Protocol (inglés) <small>norma, con la fragmentación en su sección 2.1.5</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5247" target="_blank" rel="noopener">RFC 5247: EAP Key Management Framework (inglés) <small>norma</small></a><a class="vid" href="https://www.iana.org/assignments/eap-numbers/eap-numbers.xhtml" target="_blank" rel="noopener">Registro de tipos de EAP de la IANA (inglés) <small>referencia</small></a><a class="vid" href="https://wiki.wireshark.org/SampleCaptures" target="_blank" rel="noopener">Capturas de ejemplo de Wireshark (inglés) <small>herramienta</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const N={tls:'EAP-TLS',peap:'PEAP',ttls:'EAP-TTLS',md5:'EAP-MD5'};
+  const T={tls:13,peap:25,ttls:21,md5:4};
+  const ORDEN_LAPTOP=['tls','peap','ttls','md5'];
+  const root=document.getElementById('08-lab-2');
+  function calcular(){
+    const orden=$('#a8b-orden').value.split(',');
+    const srv=orden.filter(k=>root.querySelector('[data-s="'+k+'"]').checked);
+    const lap=ORDEN_LAPTOP.filter(k=>root.querySelector('[data-p="'+k+'"]').checked);
+    const M=[];
+    M.push({de:'S',t:'Request/Identity · lo arma el punto de acceso'});
+    M.push({de:'L',t:'Response/Identity · anonymous@fibraejemplo.example'});
+    if(!srv.length){M.push({de:'S',t:'Failure · no tengo ningún método',c:'fin'});return {M,acuerdo:null,srv,lap,razon:'servidor'};}
+    const prop=srv[0];
+    M.push({de:'S',t:'Request/'+N[prop]+' ('+T[prop]+') · propongo este'});
+    if(lap.includes(prop)){M.push({de:'L',t:'Response/'+N[prop]+' · de acuerdo',c:'ok'});return {M,acuerdo:prop,srv,lap,nak:false};}
+    if(!lap.length){M.push({de:'L',t:'Nak · [0] no acepto ningún método',c:'nak'});M.push({de:'S',t:'Failure',c:'fin'});return {M,acuerdo:null,srv,lap,razon:'laptop'};}
+    M.push({de:'L',t:'Nak · prefiero ['+lap.map(k=>T[k]).join(', ')+']',c:'nak'});
+    const elegido=lap.find(k=>srv.includes(k));
+    if(!elegido){M.push({de:'S',t:'Failure · nada en común',c:'fin'});return {M,acuerdo:null,srv,lap,razon:'comun'};}
+    M.push({de:'S',t:'Request/'+N[elegido]+' ('+T[elegido]+') · probemos este'});
+    M.push({de:'L',t:'Response/'+N[elegido]+' · de acuerdo',c:'ok'});
+    return {M,acuerdo:elegido,srv,lap,nak:true};
+  }
+  function dibujar(r){
+    const XL=110,XS=450,y0=84,dy=34;
+    const fin=r.acuerdo?1:0;
+    const H=y0+(r.M.length-1)*dy+(fin?44:24);
+    $('#a8b-svg').setAttribute('viewBox','0 0 560 '+H);
+    let s='<rect x="40" y="8" width="140" height="44" rx="8" class="a8b-part"/><text x="110" y="28" text-anchor="middle" class="a8b-pn">Laptop</text><text x="110" y="44" text-anchor="middle" class="a8b-ps">suplicante</text>'+
+      '<rect x="380" y="8" width="140" height="44" rx="8" class="a8b-part srv"/><text x="450" y="28" text-anchor="middle" class="a8b-pn">aaa-1</text><text x="450" y="44" text-anchor="middle" class="a8b-ps">vía AP-SEDE-07</text>'+
+      '<line x1="'+XL+'" y1="52" x2="'+XL+'" y2="'+(H-6)+'" class="a8b-vida"/><line x1="'+XS+'" y1="52" x2="'+XS+'" y2="'+(H-6)+'" class="a8b-vida"/>';
+    r.M.forEach((m,i)=>{
+      const y=y0+i*dy,x1=m.de==='L'?XL:XS,x2=m.de==='L'?XS:XL,d=x2>x1?-1:1;
+      s+='<g class="a8b-m '+(m.c||'')+'"><line x1="'+x1+'" y1="'+y+'" x2="'+(x2+d*8)+'" y2="'+y+'"/><path d="M'+x2+' '+y+'l'+(d*9)+' -5v10z"/><text x="280" y="'+(y-7)+'" text-anchor="middle">'+(i+1)+'. '+m.t+'</text></g>';
+    });
+    if(fin){const y=y0+r.M.length*dy-8;s+='<text x="280" y="'+y+'" text-anchor="middle" class="a8b-nota">… sigue el método '+N[r.acuerdo]+' hasta el Success o el Failure</text>';}
+    $('#a8b-svg').innerHTML=s;
+  }
+  function render(){
+    const r=calcular();dibujar(r);
+    const rondas=Math.ceil(r.M.length/2);
+    let h='';
+    if(r.acuerdo){
+      h+='<span class="ok">Acuerdo: '+N[r.acuerdo]+' (tipo '+T[r.acuerdo]+'), en la ronda '+(r.nak?3:2)+' de la conversación EAP.</span>';
+      h+='<span>'+(r.nak?'La laptop no sabía hacer lo que el servidor propuso primero y contestó con un Nak que lista sus métodos en orden. El servidor tomó el primero de esa lista que también acepta. El Nak costó una ida y vuelta más, que en RADIUS es un Access-Challenge y un Access-Request más.':'El servidor propuso su método favorito y la laptop lo sabía hacer: no hizo falta negociar.')+'</span>';
+      if(r.acuerdo==='md5')h+='<span class="warn">EAP-MD5 no autentica al servidor ni deja claves. En el Wi-Fi, el punto de acceso no tendría con qué cifrar el enlace: este acuerdo sirve, como mucho, en un laboratorio cableado.</span>';
+      else if(r.acuerdo==='tls')h+='<span>EAP-TLS: certificados en las dos puntas y una MSK para cifrar el Wi-Fi. Es lo que pide la política de Irene para los empleados.</span>';
+      else h+='<span>'+N[r.acuerdo]+' abre un túnel TLS y protege adentro una contraseña. Deja MSK, pero solo es seguro si la laptop valida el certificado del servidor (capítulo 9).</span>';
+    }else{
+      const motivo={servidor:'El servidor no tiene ningún método habilitado.',laptop:'La laptop no sabe ningún método: su Nak lleva un 0, «no acepto ninguno».',comun:'La laptop pidió sus métodos con un Nak, pero ninguno está entre los que acepta el servidor.'}[r.razon];
+      h+='<span class="warn">Sin acuerdo: EAP-Failure y Access-Reject.</span><span>'+motivo+' La laptop muestra «no se puede conectar a esta red».</span>';
+    }
+    if(r.srv.includes('md5')&&r.acuerdo!=='md5')h+='<span class="warn">Ojo: el servidor acepta EAP-MD5. Aunque hoy no se use, cualquier equipo puede pedirlo con un Nak.</span>';
+    h+='<span>Mensajes EAP antes de que empiece el método: '+r.M.length+' ('+rondas+' idas y vueltas). La RFC 3748 solo admite el Nak como respuesta al primer pedido de un método.</span>';
+    $('#a8b-out').innerHTML=h;
+  }
+  root.querySelectorAll('input,select').forEach(el=>el.addEventListener('change',render));
+  render();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const X={L:80,A:300,S:520};
+  let paso=0,pasos=[];
+  function armar(){
+    const m=$('#a8a-met').value, anon=$('#a8a-ext').value==='anon';
+    const ext=anon?'anonymous@fibraejemplo.example':'graciela@fibraejemplo.example';
+    const tipo=m==='peap'?'PEAP (25)':'EAP-TLS (13)';
+    const P=[];
+    P.push({h:[['L','A','EAPOL-Start']],t:'La laptop encuentra la red y avisa «aquí estoy». Todavía no tiene dirección IP: solo puede mandar tramas EAPOL al punto de acceso.',
+      ap:['Una trama EAPOL desde la MAC de la laptop'],esp:['Que una laptop, con su MAC, quiere entrar'],cer:[]});
+    P.push({h:[['A','L','Request/Identity']],t:'El punto de acceso pide la identidad. Es el único mensaje EAP que arma él mismo; desde aquí solo va a llevar sobres.',
+      ap:['Arma él mismo el pedido de identidad'],esp:['Un EAP-Request/Identity'],cer:[]});
+    P.push({h:[['L','A','Response/Identity'],['A','S','Access-Request']],t:'La laptop contesta con su identidad externa y el punto de acceso la mete en un Access-Request, con el mensaje EAP en EAP-Message y la firma Message-Authenticator.'+(anon?' Basta con el dominio: es lo que se necesita para saber quién autentica.':' Con el nombre real afuera, cualquiera que mire el aire o un registro sabe que Graciela está en el tercer piso.'),
+      ap:['Identidad externa: '+ext,'La copia en User-Name','Agrega NAS-Identifier = AP-SEDE-07 y Calling-Station-Id (la MAC)','Firma con Message-Authenticator (secreto de laboratorio lab-secreto-ap-sede)'],
+      esp:[anon?{x:'anonymous@fibraejemplo.example: solo el dominio'}:{x:'graciela@fibraejemplo.example: el nombre real',mal:1}],cer:[]});
+    P.push({h:[['S','A','Access-Challenge'],['A','L','Request/'+(m==='peap'?'PEAP':'EAP-TLS')+' (S)']],t:'aaa-1 elige el método y manda su primer pedido, con la bandera S de inicio, dentro de un Access-Challenge. Agrega un State: la ficha del turno que el punto de acceso tiene que devolver.',
+      ap:['Que es un Access-Challenge: debe pasar el EAP a la laptop','State (lo devolverá igual)','El número de método, '+tipo+', aunque no lo entiende'],esp:['El tipo de método: '+tipo],cer:[]});
+    P.push({h:[['L','A','Response: ClientHello'],['A','S','Access-Request + State']],t:'Empieza el saludo TLS dentro de EAP. El ClientHello ofrece versiones y cifrados; todavía no hay nada secreto.',
+      ap:['Un EAP-Message de tipo '+tipo.split(' ')[1].replace(/[()]/g,'')+' que no interpreta','El mismo State de antes'],esp:['El ClientHello de TLS: versiones y cifrados ofrecidos'],cer:[]});
+    P.push({h:[['S','A','Challenge: certificado (L M)'],['A','L','Request/TLS · fragmento 1']],t:'El servidor manda su saludo y su certificado. No caben en un mensaje: va el fragmento 1, con las banderas L (largo total incluido) y M (hay más), repartido en cuatro atributos EAP-Message.',
+      ap:['Cuatro atributos EAP-Message seguidos, que pega y pasa'],esp:m==='tls13'?['ServerHello; desde aquí, todo cifrado (TLS 1.3)']:['ServerHello y el certificado de aaa-1, que es público'],cer:m==='tls13'?['El certificado de aaa-1 (en TLS 1.3 va cifrado)']:[]});
+    P.push({h:[['L','A','acuse vacío'],['A','S','Access-Request'],['S','A','fragmentos 2 y 3 →']],t:'Cada fragmento necesita un acuse: un EAP-Response sin datos. Así llegan los fragmentos 2 y 3, uno por ronda. Es la parte que más rondas cuesta.',
+      ap:['Respuestas vacías y más fragmentos'],esp:['El tamaño y el número de rondas'],cer:[]});
+    if(m==='tls12'){
+      P.push({h:[['L','A','Response: certificado, Finished'],['A','S','Access-Request']],t:'La laptop manda su certificado, su parte del intercambio de clave y su Finished. En TLS 1.2, el certificado de la laptop todavía no viaja cifrado: la identidad externa era anónima, pero el certificado dice quién es.',
+        ap:['Bytes de EAP-TLS'],esp:[{x:'El certificado de la laptop: CN=Graciela, graciela@fibraejemplo.example',mal:1}],cer:['La clave privada de la laptop (nunca viaja)','El secreto de la sesión TLS']});
+      P.push({h:[['S','A','Challenge: Finished'],['A','L','Request/TLS']],t:'El servidor comprobó el certificado de la laptop y cierra el saludo con su Finished. Los dos lados ya calcularon por separado la misma MSK.',
+        ap:['Bytes de EAP-TLS'],esp:['Mensajes cifrados del cierre de TLS'],cer:['La MSK y la EMSK, calculadas en cada punta']});
+    }else if(m==='tls13'){
+      P.push({h:[['L','A','Response: certificado, Finished'],['A','S','Access-Request']],t:'La laptop manda su certificado y su Finished. Con TLS 1.3 el certificado viaja cifrado: el nombre de Graciela no se ve en el camino (RFC 9190).',
+        ap:['Bytes cifrados de EAP-TLS'],esp:['Bytes cifrados'],cer:['El certificado de la laptop, con el nombre de Graciela','La clave privada de la laptop (nunca viaja)']});
+      P.push({h:[['S','A','Challenge: fin del método'],['A','L','Request/TLS']],t:'El servidor confirma que el método terminó. Los dos lados ya calcularon por separado la misma MSK.',
+        ap:['Bytes cifrados de EAP-TLS'],esp:['Bytes cifrados'],cer:['La MSK y la EMSK, calculadas en cada punta']});
+    }else{
+      P.push({h:[['L','A','Response: clave, Finished'],['A','S','Access-Request']],t:'En PEAP la laptop no tiene certificado: solo valida el del servidor y termina el saludo TLS. Queda armado un túnel cifrado entre la laptop y aaa-1, que atraviesa el punto de acceso.',
+        ap:['Bytes de PEAP'],esp:['Mensajes cifrados del cierre de TLS'],cer:['El secreto del túnel TLS']});
+      P.push({h:[['S','A','Challenge: (túnel) ¿quién?'],['A','L','Request/PEAP'],['L','A','(túnel) identidad'],['A','S','Access-Request']],t:'Dentro del túnel, el servidor pregunta otra vez la identidad. Ahora sí va la verdadera, cifrada.',
+        ap:['Solo bytes cifrados de PEAP'],esp:['Bytes cifrados'],cer:['Identidad interna: graciela@fibraejemplo.example']});
+      P.push({h:[['S','A','Challenge: (túnel) desafío'],['A','L','Request/PEAP'],['L','A','(túnel) respuesta'],['A','S','Access-Request']],t:'Dentro del túnel corre MS-CHAPv2 con la contraseña de Graciela. Si la laptop no hubiera validado el certificado del servidor, este túnel podría terminar en un impostor (capítulo 9).',
+        ap:['Solo bytes cifrados de PEAP'],esp:['Bytes cifrados'],cer:['Desafío y respuesta MS-CHAPv2 de la contraseña','La MSK y la EMSK, calculadas en cada punta']});
+    }
+    if(m!=='peap')P.push({h:[['L','A','acuse vacío'],['A','S','Access-Request']],t:'La laptop acusa recibo del último mensaje del servidor. El método terminó.',ap:['Una respuesta vacía'],esp:['Una respuesta vacía'],cer:[]});
+    P.push({h:[['S','A','Access-Accept']],t:'aaa-1 decide: Access-Accept con EAP-Success adentro, la VLAN 130 de Graciela (grupo TI) y las dos mitades de la MSK en MS-MPPE-Recv-Key y MS-MPPE-Send-Key, ocultas con el secreto del punto de acceso.',
+      ap:['Accept: abre el puerto','VLAN 130 (Tunnel-Private-Group-Id)','Las dos mitades de la MSK, que recupera con lab-secreto-ap-sede','El EAP-Success que debe pasar a la laptop'],
+      esp:['Que fue Accept y la VLAN 130, en claro',{x:'Las claves ocultas solo con el secreto y MD5',mal:1}],cer:['La EMSK (nunca sale de las puntas)']});
+    P.push({h:[['A','L','EAP-Success']],t:'El punto de acceso le pasa el EAP-Success a la laptop. Lo que manda es el Access-Accept: el EAP-Success solo le avisa a la laptop.',
+      ap:['Pasa el EAP-Success'],esp:['Un EAP-Success de 4 bytes'],cer:[]});
+    P.push({h:[['A','L','4 pasos (EAPOL-Key)']],t:'Con los primeros 32 bytes de la MSK como PMK, el punto de acceso y la laptop hacen el saludo de cuatro pasos y derivan la clave que cifra cada trama (capítulo 10). Recién ahora la laptop pide su dirección IP.',
+      ap:['La PMK y la clave de la sesión de Graciela'],esp:['Números al azar y firmas, pero no la PMK'],cer:['La clave que cifra las tramas de Graciela']});
+    return P;
+  }
+  function dibujar(){
+    const filas=[];pasos.forEach((p,i)=>p.h.forEach(h=>filas.push({h,i})));
+    const H=96+filas.length*24;
+    const svg=$('#a8a-svg');svg.setAttribute('viewBox','0 0 600 '+H);
+    let s='';
+    [['L','Laptop','suplicante',''],['A','AP-SEDE-07','autenticador',' ap'],['S','aaa-1','servidor',' srv']].forEach(([k,n,d,c])=>{
+      s+='<rect x="'+(X[k]-62)+'" y="8" width="124" height="44" rx="8" class="a8a-part'+c+'"/><text x="'+X[k]+'" y="28" text-anchor="middle" class="a8a-pn">'+n+'</text><text x="'+X[k]+'" y="44" text-anchor="middle" class="a8a-ps">'+d+'</text>';
+      s+='<line x1="'+X[k]+'" y1="52" x2="'+X[k]+'" y2="'+(H-6)+'" class="a8a-vida"/>';
+    });
+    s+='<text x="190" y="72" text-anchor="middle" class="a8a-zona" style="fill:var(--c-enl)">EAPOL</text><text x="410" y="72" text-anchor="middle" class="a8a-zona" style="fill:var(--c-apl)">RADIUS</text>';
+    filas.forEach((f,j)=>{
+      const [a,b,t]=f.h,y=96+j*24,x1=X[a],x2=X[b],d=x2>x1?-1:1;
+      const zona=(a==='S'||b==='S')?' rad':' enl';
+      const cls='a8a-h'+zona+(f.i>paso?' fut':'')+(f.i===paso?' act':'');
+      s+='<g class="'+cls+'"><line x1="'+x1+'" y1="'+y+'" x2="'+(x2+d*8)+'" y2="'+y+'"/><path d="M'+x2+' '+y+'l'+(d*9)+' -5v10z"/><text x="'+((x1+x2)/2)+'" y="'+(y-5)+'" text-anchor="middle">'+t+'</text></g>';
+    });
+    svg.innerHTML=s;
+  }
+  function lista(id,arr){
+    const ul=$(id);
+    if(!arr.length){ul.innerHTML='<li class="vacio">nada nuevo</li>';return;}
+    ul.innerHTML=arr.map(v=>typeof v==='string'?'<li>'+v+'</li>':'<li class="mal">'+v.x+'</li>').join('');
+  }
+  function mostrar(){
+    paso=Math.max(0,Math.min(paso,pasos.length-1));
+    dibujar();
+    const p=pasos[paso];
+    const rad=pasos.slice(0,paso+1).reduce((n,q)=>n+q.h.filter(h=>h[0]==='A'&&h[1]==='S').length,0);
+    $('#a8a-out').innerHTML='<span class="big">Paso '+(paso+1)+' de '+pasos.length+'</span><span>'+p.t+'</span><span>Access-Request enviados hasta aquí: '+rad+'.</span>';
+    lista('#a8a-ap',p.ap);lista('#a8a-esp',p.esp);lista('#a8a-cer',p.cer);
+    $('#a8a-ant').disabled=paso===0;$('#a8a-sig').disabled=paso===pasos.length-1;
+  }
+  function rehacer(){pasos=armar();mostrar();}
+  $('#a8a-sig').addEventListener('click',()=>{paso++;mostrar();});
+  $('#a8a-ant').addEventListener('click',()=>{paso--;mostrar();});
+  $('#a8a-ini').addEventListener('click',()=>{paso=0;mostrar();});
+  $('#a8a-met').addEventListener('change',()=>{paso=0;rehacer();});
+  $('#a8a-ext').addEventListener('change',rehacer);
+  rehacer();
+})();
+</script>
+</body>
+</html>

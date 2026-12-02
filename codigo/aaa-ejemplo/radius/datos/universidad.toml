@@ -1,0 +1,44 @@
+# ============================================================================
+#  Datos de LABORATORIO de otro dominio: «universidad.example», una institución
+#  ficticia de la federación (capítulos 07 y 11). Su servidor es dueño de SUS
+#  usuarios; Fibra Ejemplo nunca ve sus contraseñas, solo reenvía los pedidos.
+#  Contraseñas y secretos inventados.
+# ============================================================================
+
+[servidor]
+nombre = "radius-universidad"
+dominio = "universidad.example"
+clave_cui = "lab-clave-cui-universidad"
+
+[clientes.proxy-1]
+tipo = "proxy"                # el proxy de Fibra Ejemplo (acuerdo directo, capítulo 07)
+nas_ip = "10.10.60.5"
+secreto = "lab-secreto-proxy-universidad"
+
+[clientes.proxy-federacion]
+tipo = "proxy"                # el proxy de la federación (capítulo 11)
+nas_ip = "192.0.2.53"
+secreto = "lab-secreto-federacion-universidad"
+
+[clientes.radclient]
+tipo = "pruebas"
+nas_ip = "10.20.0.250"
+secreto = "testing123"
+
+[grupos.estudiantes]
+vlan = 300
+filtro = "campus-estudiantes"
+
+[grupos.docentes]
+vlan = 310
+filtro = "campus-docentes"
+
+[usuarios.estudiante-01]
+nombre = "Estudiante 01"
+grupo = "estudiantes"
+clave = "estudiante-lab-2026"
+
+[usuarios.docente-07]
+nombre = "Docente 07"
+grupo = "docentes"
+clave = "docente-lab-2026"

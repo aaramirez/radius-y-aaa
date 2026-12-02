@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Diameter en la red móvil · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="diameter-en-movil">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 13 DE 16</span><h1>Diameter en la red móvil: autenticar, cobrar y aplicar políticas en 4G y 5G</h1><p class="lede">La red móvil también responde las tres preguntas, pero no puede darse el lujo de un pedido suelto por UDP: necesita conexiones que nunca se cortan, mensajes que van en las dos direcciones y un saldo que se descuenta mientras navegas. Este capítulo abre Diameter, el sucesor de RADIUS, y muestra qué cambia cuando Fibra Ejemplo empieza a vender telefonía móvil.</p></header>
+<section><div class="prose"><p>Lunes, 9:30, sala de reuniones de Fibra Ejemplo. Fernando, el gerente de tecnología, trae la noticia: el acuerdo con un operador móvil está firmado y en seis meses Fibra Ejemplo venderá líneas móviles con su propia marca, prepago y postpago, sobre la red de ese operador. Mira a Irene, que es la dueña del sistema AAA de la empresa: «Ya tenemos dos servidores RADIUS para la sede y dos para la banda ancha. ¿Nos sirven para el móvil?».</p><p>Irene contesta con una pregunta: «¿Quién va a llevar la cuenta del saldo de un prepago mientras navega por el centro?». Ahí está el problema. Una sesión de datos móvil puede durar días, el teléfono cambia de antena cada pocos minutos y el saldo tiene que bajar en tiempo real, de modo que cuando llega a cero la red reaccione en segundos, no al día siguiente. Para eso la red móvil no usa RADIUS: usa <b>Diameter</b>. Este capítulo explica por qué, cómo se ve y qué parte de ese trabajo le toca a Fibra Ejemplo.</p></div></section>
+<section><h2>Por qué RADIUS no alcanzaba, y qué trajo Diameter</h2><div class="prose"><p>RADIUS nació para los bancos de módems de los años noventa: un usuario llama, el equipo pregunta una vez, el servidor contesta y casi no se vuelven a hablar hasta que el usuario cuelga. Cuando los operadores móviles quisieron usarlo para sus redes de datos, a fines de esa década, chocaron con sus límites:</p><ul><li><b>Viaja por UDP</b>, sin conexión: cada pedido es un papelito suelto, y quien pregunta solo descubre que el servidor está caído cuando un pedido real no tiene respuesta.</li><li><b>Habla casi solo en una dirección.</b> El equipo pregunta y el servidor responde. Que el servidor le hable al equipo por su cuenta llegó tarde, con el CoA y su puerto aparte (capítulo <a href="06-contar-y-cambiar.html">Contar y cambiar en caliente</a>).</li><li><b>Los atributos miden un byte de largo</b> y caben, como mucho, 253 bytes por atributo; hay solo 256 códigos de atributo y 256 identificadores por conversación.</li><li><b>La seguridad es el secreto compartido con MD5</b>, salto por salto (capítulo <a href="05-el-secreto-compartido.html">El secreto compartido y sus grietas</a>).</li></ul><p><b>Diameter</b> («diámetro», un juego de palabras: el diámetro es el doble del radio, <i>radius</i>) es el protocolo que el IETF diseñó para reemplazarlo. Su versión actual es la <b><a href="https://www.rfc-editor.org/rfc/rfc6733" target="_blank" rel="noopener">RFC 6733</a></b>, de 2012, que reemplazó a la <a href="https://www.rfc-editor.org/rfc/rfc3588" target="_blank" rel="noopener">RFC 3588</a> original de 2003. No es compatible con RADIUS byte por byte, pero conserva sus ideas: pedidos y respuestas, pares de atributo y valor, aplicaciones para cada uso y la misma separación entre autenticar, autorizar y contar.</p></div><div class="analogia"><b>Imagínalo así</b><p>RADIUS se parece a una ventanilla de trámites: cada persona llega con su papel, espera la respuesta y se va; si la ventanilla está cerrada, lo descubre al llegar. Diameter se parece a la línea directa entre dos oficinas que trabajan juntas todo el día: se presentan una vez al conectar («soy la sucursal Norte, atiendo cobros y políticas»), dejan la línea abierta, cada tanto preguntan «¿sigues ahí?» aunque no haya trabajo, y cualquiera de las dos puede hablar primero cuando lo necesita.</p></div><div class="prose"><h3>Pares, presentación y vigilancia</h3><p>En Diameter, cada servidor o equipo es un <b>nodo</b> (<i>node</i>) y dos nodos conectados directamente son <b>pares</b> (<i>peers</i>). La conexión entre pares viaja sobre <b>TCP</b> (<i>Transmission Control Protocol</i>, protocolo de control de transmisión) o sobre <b>SCTP</b> (<i>Stream Control Transmission Protocol</i>, protocolo de transmisión con control de flujos), el protocolo de transporte que prefieren las redes de telefonía porque admite varias direcciones por extremo y sobrevive a la caída de una de ellas. El puerto es el <b>3868</b>; con cifrado <b>TLS</b> (<i>Transport Layer Security</i>, seguridad de la capa de transporte) o <b>DTLS</b> (TLS sobre datagramas) desde el primer byte, el <b>5658</b>.</p><p>La vida de una conexión entre pares tiene cuatro momentos, y cada uno es un par de mensajes:</p><ol class="steps"><li><span><b>CER/CEA</b> (<i>Capabilities-Exchange-Request/Answer</i>, pedido y respuesta de intercambio de capacidades). Apenas se abre la conexión, cada par dice quién es (<code>Origin-Host</code>, su nombre, y <code>Origin-Realm</code>, su dominio) y qué <b>aplicaciones</b> atiende. Si no tienen ninguna en común, la conexión se cierra.</span></li><li><span><b>Los mensajes de trabajo</b>: pedidos de autenticación, de políticas o de cobro, en cualquier dirección.</span></li><li><span><b>DWR/DWA</b> (<i>Device-Watchdog-Request/Answer</i>, pedido y respuesta de vigilancia). Si la línea pasa un rato sin tráfico (30 segundos es el valor que recomienda la <a href="https://www.rfc-editor.org/rfc/rfc3539" target="_blank" rel="noopener">RFC 3539</a>), un par pregunta «¿sigues ahí?». Si no hay respuesta, da la conexión por caída y manda el trabajo pendiente por otro par.</span></li><li><span><b>DPR/DPA</b> (<i>Disconnect-Peer-Request/Answer</i>, pedido y respuesta de desconexión): la despedida ordenada, por ejemplo antes de un mantenimiento.</span></li></ol></div><figure class="fig fig-flujo" id="13-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 620" style="min-width:760px" role="img" aria-label="Flujo de la vida de una conexión Diameter entre el PGW del operador anfitrión y el servidor de cobro de Fibra Ejemplo: se abre la conexión TCP o SCTP; CER y CEA para presentarse; un pedido de cobro y su respuesta; tras 30 segundos sin tráfico, DWR y DWA de vigilancia; un pedido que manda el servidor por su cuenta; y la despedida con DPR y DPA. Al pie, lo que RADIUS hace distinto en cada fase.">
+  <defs>
+    <marker id="r131-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="r131-fl-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+    <marker id="r131-fl-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+    <symbol id="r131-srv" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h5M12 17.5h5"/></g></symbol>
+    <symbol id="r131-gw" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M7 12h10M13 8l4 4-4 4M11 8l-4 4 4 4"/></g></symbol>
+  </defs>
+
+  <rect x="120" y="14" width="250" height="58" rx="10" class="caja"/><use href="#r131-gw" x="132" y="27" width="32" height="32" class="ico"/>
+  <text x="174" y="38" class="t t-b">PGW (PCEF)</text><text x="174" y="57" class="t t-m">del operador anfitrión</text>
+  <rect x="520" y="14" width="250" height="58" rx="10" class="c-apl"/><use href="#r131-srv" x="532" y="27" width="32" height="32" class="ico"/>
+  <text x="574" y="38" class="t t-b">ocs-1</text><text x="574" y="57" class="t">cobro de Fibra Ejemplo</text>
+  <line x1="245" y1="72" x2="245" y2="540" class="vida"/>
+  <line x1="645" y1="72" x2="645" y2="540" class="vida"/>
+
+  
+  <line x1="245" y1="104" x2="643" y2="104" class="ln s-tra ln-d" style="stroke-width:2" marker-end="url(#r131-fl-tra)"/>
+  <text x="445" y="96" text-anchor="middle" class="t k-tra">conexión TCP o SCTP al puerto 3868 (o TLS en 5658)</text>
+
+  
+  <line x1="245" y1="146" x2="643" y2="146" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r131-fl-apl)"/>
+  <text x="257" y="138" class="t">① <tspan class="t-mono t-b">CER</tspan> · soy pgw-1.red-anfitriona.example, aplicación 4</text>
+  <line x1="645" y1="184" x2="247" y2="184" class="ln s-apl" style="stroke-width:2" marker-end="url(#r131-fl-apl)"/>
+  <text x="300" y="176" class="t">② <tspan class="t-mono t-b">CEA</tspan> · Result-Code 2001, yo también</text>
+
+  
+  <line x1="245" y1="236" x2="643" y2="236" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r131-fl-apl)"/>
+  <text x="257" y="228" class="t">③ <tspan class="t-mono t-b">CCR</tspan> · pedido de cuota de una línea</text>
+  <line x1="645" y1="274" x2="247" y2="274" class="ln s-apl" style="stroke-width:2" marker-end="url(#r131-fl-apl)"/>
+  <text x="330" y="266" class="t">④ <tspan class="t-mono t-b">CCA</tspan> · cuota concedida</text>
+
+  
+  <text x="445" y="306" text-anchor="middle" class="t t-m">… 30 segundos sin tráfico …</text>
+  <line x1="245" y1="336" x2="643" y2="336" class="ln s-red ln-d" style="stroke-width:2" marker-end="url(#r131-fl-red)"/>
+  <text x="257" y="328" class="t">⑤ <tspan class="t-mono t-b">DWR</tspan> · ¿sigues ahí?</text>
+  <line x1="645" y1="370" x2="247" y2="370" class="ln s-red ln-d" style="stroke-width:2" marker-end="url(#r131-fl-red)"/>
+  <text x="400" y="362" class="t">⑥ <tspan class="t-mono t-b">DWA</tspan> · sí, 2001</text>
+
+  
+  <line x1="645" y1="420" x2="247" y2="420" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r131-fl-apl)"/>
+  <text x="290" y="412" class="t">⑦ el servidor habla primero (en Gy, un <tspan class="t-mono t-b">RAR</tspan>)</text>
+
+  
+  <line x1="245" y1="476" x2="643" y2="476" class="ln s-tra" style="stroke-width:2" marker-end="url(#r131-fl-tra)"/>
+  <text x="257" y="468" class="t">⑧ <tspan class="t-mono t-b">DPR</tspan> · me desconecto (mantenimiento)</text>
+  <line x1="645" y1="512" x2="247" y2="512" class="ln s-tra" style="stroke-width:2" marker-end="url(#r131-fl-tra)"/>
+  <text x="400" y="504" class="t">⑨ <tspan class="t-mono t-b">DPA</tspan> · de acuerdo</text>
+
+  
+  <g class="t t-b">
+    <path d="M800 92v100" class="ln s-apl" style="stroke-width:3"/><text x="812" y="130" class="k-apl">PRESENTACIÓN</text><text x="812" y="148" class="t-m">una vez por conexión</text>
+    <path d="M800 220v62" class="ln s-apl" style="stroke-width:3"/><text x="812" y="248" class="k-apl">TRABAJO</text><text x="812" y="266" class="t-m">miles por conexión</text>
+    <path d="M800 320v58" class="ln s-red" style="stroke-width:3"/><text x="812" y="346" class="k-red">VIGILANCIA</text><text x="812" y="364" class="t-m">si no hay tráfico</text>
+    <path d="M800 404v24" class="ln s-apl" style="stroke-width:3"/><text x="812" y="420" class="k-apl">AL REVÉS</text>
+    <path d="M800 460v60" class="ln s-tra" style="stroke-width:3"/><text x="812" y="488" class="k-tra">DESPEDIDA</text><text x="812" y="506" class="t-m">ordenada</text>
+  </g>
+
+  <rect x="40" y="556" width="880" height="54" rx="8" class="caja"/>
+  <text x="56" y="578" class="t t-b">En RADIUS:</text>
+  <text x="140" y="578" class="t">no hay presentación ni conexión; cada pedido viaja suelto por UDP; la vigilancia es Status-Server,</text>
+  <text x="140" y="598" class="t">si está encendido; y para hablar primero el servidor manda un CoA a otro puerto (3799).</text>
+</svg></div><figcaption><b>La vida de una conexión Diameter entre dos pares.</b> A la izquierda, el <b>PGW</b> del operador anfitrión; a la derecha, el servidor de cobro de Fibra Ejemplo; el tiempo corre hacia abajo. Primero se abre la conexión TCP o SCTP (punteada). ① y ② son la presentación: CER con el nombre, el dominio y las aplicaciones, y CEA con el resultado <code>2001</code>. ③ y ④ son trabajo: un pedido de cobro y su respuesta, por la misma conexión. ⑤ y ⑥, la vigilancia: tras 30 segundos sin tráfico, DWR y DWA. ⑦ es un pedido que manda el servidor por su cuenta, sin que nadie le pregunte. ⑧ y ⑨, la despedida con DPR y DPA. A la derecha, cada fase; abajo, lo que RADIUS hace distinto en cada una.</figcaption></figure><div class="prose"><h3>El mensaje: una cabecera de 20 bytes y una lista de AVP</h3><p>Como en RADIUS, un mensaje Diameter es una cabecera fija y una lista de pares de atributo y valor, que aquí se llaman <b>AVP</b> (<i>Attribute-Value Pair</i>, par atributo-valor). La cabecera también mide 20 bytes, pero los reparte de otra manera:</p><div class="tbl"><table><thead><tr><th>Campo</th><th>Tamaño</th><th>Qué dice</th></tr></thead><tbody><tr><td>Versión</td><td>1 byte</td><td>Siempre 1</td></tr><tr><td>Longitud</td><td>3 bytes</td><td>El mensaje completo puede medir hasta 16 MB</td></tr><tr><td>Banderas</td><td>1 byte</td><td><code>R</code> (es un pedido), <code>P</code> (puede pasar por proxies), <code>E</code> (es un error), <code>T</code> (es un reenvío después de una caída)</td></tr><tr><td>Código de comando</td><td>3 bytes</td><td>Qué mensaje es: 257 para CER/CEA, 280 para DWR/DWA, 272 para el control de crédito</td></tr><tr><td>Aplicación</td><td>4 bytes</td><td>A qué aplicación pertenece: 0 para la base, 4 para el control de crédito</td></tr><tr><td>Salto a salto</td><td>4 bytes</td><td>Empareja pedido y respuesta en cada salto (como el identificador de RADIUS, pero con 4.000 millones de valores)</td></tr><tr><td>Punta a punta</td><td>4 bytes</td><td>Detecta duplicados entre el origen y el destino final</td></tr></tbody></table></div><p>Cada AVP lleva un código de 4 bytes, unas banderas, un largo y, si es de un organismo como el <b>3GPP</b> (<i>3rd Generation Partnership Project</i>, el consorcio que escribe las normas móviles), su número. La bandera <code>M</code> (<i>mandatory</i>, obligatorio) dice «si no entiendes este AVP, rechaza el mensaje», al revés de RADIUS. Un AVP también puede <b>agrupar</b> (<i>grouped</i>) a otros, como una carpeta con fichas.</p><p>El resultado de cada pedido viaja en el AVP <code>Result-Code</code>. Los que empiezan con 2 son éxito (<code>2001</code>, <i>DIAMETER_SUCCESS</i>); con 3, problemas de enrutamiento (<code>3002</code>, no se pudo entregar); con 4, fallas transitorias (<code>4012</code>, se acabó el crédito); con 5, fallas permanentes (<code>5030</code>, usuario desconocido).</p><div class="tbl"><table><thead><tr><th></th><th>RADIUS</th><th>Diameter</th></tr></thead><tbody><tr><td>Transporte</td><td>UDP, sin conexión</td><td>TCP o SCTP, conexión permanente entre pares</td></tr><tr><td>Quién habla primero</td><td>El equipo; el servidor solo con CoA, por otro puerto</td><td>Cualquiera de los dos, por la misma conexión</td></tr><tr><td>Saber si el otro vive</td><td>Status-Server, si está encendido</td><td>DWR/DWA, siempre</td></tr><tr><td>Código de atributo</td><td>1 byte (256 valores)</td><td>4 bytes</td></tr><tr><td>Atributo desconocido</td><td>Se ignora</td><td>Si lleva <code>M</code>, se rechaza el mensaje</td></tr><tr><td>Seguridad</td><td>Secreto compartido y MD5</td><td>TLS, DTLS o IPsec entre pares</td></tr></tbody></table></div></div></section>
+<section><h2>Aplicaciones e interfaces: S6a para autenticar al teléfono</h2><div class="prose"><p>Diameter por sí solo es un sobre. Lo que hace cada conversación lo define una <b>aplicación</b> (<i>application</i>), con su número, sus comandos y sus AVP. El IETF definió unas pocas, como la de control de crédito; el 3GPP, decenas: una por cada <b>interfaz</b> (<i>interface</i>), el par de funciones de la red móvil que conversan, con nombres cortos de letra y número.</p><p>En el núcleo 4G, el <b>EPC</b> (<i>Evolved Packet Core</i>, núcleo de paquetes evolucionado), las piezas que importan aquí son cinco. El curso «Cómo funciona un telco» las presenta en <a href="https://aaramirez.github.io/telco/24-la-red-movil.html" target="_blank" rel="noopener">La red móvil: 4G y 5G por dentro</a>; aquí basta con su papel en el AAA:</p><ul><li>El <b>MME</b> (<i>Mobility Management Entity</i>, entidad de gestión de la movilidad) es quien recibe al teléfono cuando se enciende. En el lenguaje de este curso, es el equipo que controla la puerta.</li><li>El <b>HSS</b> (<i>Home Subscriber Server</i>, servidor de abonados) guarda la clave secreta de cada SIM y el perfil de cada línea: es el servidor de autenticación y el directorio a la vez.</li><li>El <b>PGW</b> (<i>PDN Gateway</i>, pasarela hacia las redes de datos) da la dirección IP y deja pasar el tráfico. Es el pariente móvil del BNG, y dentro de él vive el <b>PCEF</b> (<i>Policy and Charging Enforcement Function</i>, función que aplica políticas y cobro).</li><li>El <b>PCRF</b> (<i>Policy and Charging Rules Function</i>, función de reglas de políticas y cobro) decide la velocidad y las reglas de cada sesión.</li><li>El <b>OCS</b> (<i>Online Charging System</i>, sistema de cobro en línea) lleva el saldo y lo descuenta en tiempo real.</li></ul></div><figure class="fig fig-arquitectura" id="13-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:760px" role="img" aria-label="Arquitectura del núcleo 4G con sus interfaces Diameter. A la izquierda, el teléfono y la antena eNodeB. En el centro, el MME, el SGW y el PGW con su PCEF. A la derecha, el HSS, el PCRF y el OCS. S6a une el MME con el HSS, Gx el PGW con el PCRF, Gy el PGW con el OCS y Rx el PCRF con la red de voz. El camino de los datos va del teléfono al SGW, al PGW y a Internet. Abajo, la interfaz SGi lleva un pedido RADIUS del PGW a un servidor externo.">
+  <defs>
+    <marker id="r132-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  
+  <rect x="10" y="40" width="200" height="380" rx="12" class="d-casa"/>
+  <text x="110" y="30" text-anchor="middle" class="t t-b k-casa">ACCESO</text>
+  <rect x="230" y="40" width="330" height="380" rx="12" class="d-oper"/>
+  <text x="395" y="30" text-anchor="middle" class="t t-b k-oper">NÚCLEO (EPC)</text>
+  <rect x="580" y="40" width="370" height="380" rx="12" class="d-sis"/>
+  <text x="765" y="30" text-anchor="middle" class="t t-b k-sis">SERVIDORES QUE CONTESTAN</text>
+
+  
+  <rect x="40" y="90" width="140" height="56" rx="10" class="caja"/><text x="110" y="114" text-anchor="middle" class="t t-b">Teléfono</text><text x="110" y="134" text-anchor="middle" class="t t-m">con su SIM</text>
+  <rect x="40" y="240" width="140" height="56" rx="10" class="caja"/><text x="110" y="264" text-anchor="middle" class="t t-b">eNodeB</text><text x="110" y="284" text-anchor="middle" class="t t-m">la antena</text>
+  <line x1="110" y1="146" x2="110" y2="240" class="ln ln-d" style="stroke-width:2"/>
+  <text x="118" y="196" class="t t-m">radio</text>
+
+  
+  <rect x="260" y="90" width="130" height="56" rx="10" class="caja"/><text x="325" y="114" text-anchor="middle" class="t t-b">MME</text><text x="325" y="134" text-anchor="middle" class="t t-m">la puerta</text>
+  <rect x="260" y="240" width="110" height="56" rx="10" class="caja"/><text x="315" y="274" text-anchor="middle" class="t t-b">SGW</text>
+  <rect x="410" y="232" width="130" height="72" rx="10" class="caja"/><text x="475" y="258" text-anchor="middle" class="t t-b">PGW</text><text x="475" y="278" text-anchor="middle" class="t t-m">con su PCEF</text><text x="475" y="296" text-anchor="middle" class="t t-m">da la IP</text>
+  <line x1="180" y1="118" x2="260" y2="118" class="ln ln-d"/>
+  <text x="220" y="110" text-anchor="middle" class="t t-m">S1</text>
+
+  
+  <line x1="180" y1="268" x2="260" y2="268" class="ln" style="stroke-width:5"/>
+  <line x1="370" y1="268" x2="410" y2="268" class="ln" style="stroke-width:5"/>
+  <line x1="475" y1="304" x2="475" y2="356" class="ln" style="stroke-width:5" marker-end="url(#r132-fl)"/>
+  <rect x="420" y="358" width="110" height="40" rx="10" class="d-inet"/><text x="475" y="383" text-anchor="middle" class="t t-b k-inet">Internet</text>
+  <text x="250" y="330" class="t t-m">— datos del cliente</text>
+
+  
+  <rect x="770" y="80" width="150" height="66" rx="10" class="c-apl"/><text x="845" y="106" text-anchor="middle" class="t t-b">HSS</text><text x="845" y="126" text-anchor="middle" class="t">claves y perfiles</text>
+  <rect x="770" y="190" width="150" height="66" rx="10" class="c-apl"/><text x="845" y="216" text-anchor="middle" class="t t-b">PCRF</text><text x="845" y="236" text-anchor="middle" class="t">políticas</text>
+  <rect x="770" y="300" width="150" height="66" rx="10" class="c-apl"/><text x="845" y="326" text-anchor="middle" class="t t-b">OCS</text><text x="845" y="346" text-anchor="middle" class="t">saldo en línea</text>
+  <rect x="600" y="140" width="130" height="36" rx="10" class="caja"/><text x="665" y="163" text-anchor="middle" class="t t-m">red de voz (IMS)</text>
+
+  
+  <line x1="390" y1="112" x2="770" y2="112" class="ln s-apl" style="stroke-width:3"/>
+  <rect x="520" y="62" width="72" height="26" rx="6" class="c-apl"/><text x="556" y="80" text-anchor="middle" class="t t-b t-mono">S6a</text>
+  <path d="M540 250 C620 250 680 222 770 222" class="ln s-apl" style="stroke-width:3"/>
+  <rect x="610" y="206" width="56" height="26" rx="6" class="c-apl"/><text x="638" y="224" text-anchor="middle" class="t t-b t-mono">Gx</text>
+  <path d="M540 282 C620 282 680 334 770 334" class="ln s-apl" style="stroke-width:3"/>
+  <rect x="606" y="290" width="56" height="26" rx="6" class="c-apl"/><text x="634" y="308" text-anchor="middle" class="t t-b t-mono">Gy</text>
+  <path d="M770 210 C740 200 700 196 690 176" class="ln s-apl" style="stroke-width:2"/>
+  <rect x="690" y="186" width="44" height="22" rx="6" class="c-apl"/><text x="712" y="202" text-anchor="middle" class="t t-b t-mono">Rx</text>
+
+  
+  <path d="M524 304 C600 340 680 397 768 397" class="ln s-red ln-d" style="stroke-width:2.4" marker-end="url(#r132-fl)"/>
+  <rect x="770" y="380" width="150" height="34" rx="8" class="c-red"/><text x="845" y="402" text-anchor="middle" class="t t-b">RADIUS externo</text>
+  <text x="586" y="336" class="t k-red t-b">SGi</text>
+
+  
+  <line x1="40" y1="460" x2="90" y2="460" class="ln s-apl" style="stroke-width:3"/><text x="100" y="465" class="t">interfaz Diameter (una aplicación por interfaz)</text>
+  <line x1="420" y1="460" x2="470" y2="460" class="ln" style="stroke-width:5"/><text x="480" y="465" class="t">datos del cliente</text>
+  <line x1="640" y1="460" x2="690" y2="460" class="ln s-red ln-d" style="stroke-width:2.4"/><text x="700" y="465" class="t">RADIUS por SGi (APN privado)</text>
+  <text x="40" y="500" class="t t-m">S6a: autenticar y bajar el perfil · Gx: velocidad y reglas · Gy: cuota y saldo · Rx: lo que pide la voz</text>
+</svg></div><figcaption><b>Las interfaces Diameter del núcleo 4G.</b> A la izquierda, el teléfono y la antena (eNodeB), en la franja del acceso. En el centro, el núcleo: el MME, el SGW y el PGW con su PCEF adentro. A la derecha, en la franja de sistemas, los servidores que contestan: el HSS, el PCRF y el OCS. Las líneas gruesas son el camino de los datos del cliente hacia Internet. Las líneas de color, rotuladas, son Diameter: <b>S6a</b> entre el MME y el HSS (autenticar y bajar el perfil), <b>Gx</b> entre el PGW y el PCRF (políticas), <b>Gy</b> entre el PGW y el OCS (saldo) y <b>Rx</b> entre el PCRF y la red de voz. Abajo, punteada, la interfaz <b>SGi</b> por donde el PGW puede preguntarle a un RADIUS externo.</figcaption></figure><div class="prose"><p><b>S6a</b> es la interfaz entre el MME y el HSS, y la define la norma <b>3GPP TS 29.272</b>. Cuando un teléfono se enciende y pide entrar, el MME no conoce su clave: la tiene el HSS. Entonces:</p><ol class="steps"><li><span>El MME manda un <b>AIR</b> (<i>Authentication-Information-Request</i>, pedido de información de autenticación) con la identidad de la SIM, el <b>IMSI</b> (<i>International Mobile Subscriber Identity</i>, identidad internacional del abonado móvil).</span></li><li><span>El HSS contesta con un <b>AIA</b>: uno o más <b>vectores de autenticación</b> (<i>authentication vectors</i>): un desafío al azar, la respuesta que se espera de la SIM, una prueba de que la red es legítima y las claves de cifrado. Es el desafío y respuesta del capítulo <a href="02-probar-quien-eres.html">Probar quién eres</a>, pero el HSS nunca manda la clave secreta: manda desafíos ya calculados.</span></li><li><span>El MME le pasa el desafío al teléfono, compara la respuesta de la SIM con la esperada y, si coincide, manda un <b>ULR</b> (<i>Update-Location-Request</i>, pedido de actualización de ubicación): «este abonado está ahora conmigo».</span></li><li><span>El HSS contesta con un <b>ULA</b> que trae el <b>perfil del abonado</b> (<i>subscription data</i>): a qué redes de datos puede conectarse, con qué velocidad máxima y si puede usar el roaming. Es la autorización.</span></li></ol><p>S6a tiene además mensajes que van del HSS al MME, sin que nadie pregunte: el <b>CLR</b> (<i>Cancel-Location-Request</i>) le dice a un MME que olvide a un abonado porque se registró en otro lado, y el <b>IDR</b> (<i>Insert-Subscriber-Data-Request</i>) le cambia el perfil en caliente. Es exactamente lo que Diameter permite y RADIUS no hacía con naturalidad.</p></div></section>
+<section><h2>Gx: el PCRF le dice a la red qué reglas tiene cada sesión</h2><div class="prose"><p>Cuando el teléfono ya está registrado y abre una sesión de datos, el PGW tiene que saber qué velocidad darle y qué reglas aplicar. No lo decide solo: lo pregunta por <b>Gx</b> al PCRF, en la aplicación que define la norma <b>3GPP TS 29.212</b>.</p><p>Gx usa los mismos comandos que el control de crédito: <b>CCR</b> (<i>Credit-Control-Request</i>, pedido de control de crédito) y <b>CCA</b> (<i>Credit-Control-Answer</i>, su respuesta), con el código de comando 272. Lo que cambia es la aplicación y el significado de los AVP.</p><ul><li>Al abrir la sesión, el PGW manda un <b>CCR-I</b> (inicial) con el IMSI, el número de teléfono y la red de datos pedida.</li><li>El PCRF contesta un <b>CCA-I</b> con las <b>reglas de cobro y políticas</b> (<i>PCC rules</i>, <i>Policy and Charging Control rules</i>): una velocidad máxima, reglas para ciertos tráficos (la voz con prioridad, una aplicación que no consume saldo) y los <b>disparadores</b> (<i>event triggers</i>) que piden volver a preguntar si algo cambia.</li><li>Si algo cambia de su lado (el cliente compró una bolsa o se le acabó la de alta velocidad), el PCRF manda por su cuenta un <b>RAR</b> (<i>Re-Auth-Request</i>, pedido de reautorización) con las reglas nuevas, y el PGW contesta un <b>RAA</b>.</li></ul><p>Ese RAR es el equivalente móvil del CoA que el curso «BNG» usa para cambiar el plan de una casa de 200 a 500 megas sin cortar la sesión (<a href="https://aaramirez.github.io/bng/06-cambiar-en-caliente.html" target="_blank" rel="noopener">Cambiar en caliente</a>). La diferencia es de forma: en RADIUS, el servidor se convierte en cliente y le escribe al equipo por otro puerto; en Diameter, el PCRF usa la misma conexión de siempre.</p></div></section>
+<section><h2>Gy: la cuota que se pide, se gasta y se renueva</h2><div class="prose"><p>El cobro en línea es lo que hizo indispensable a Diameter. Un cliente prepago con 500 MB que navega a 20 Mbps los gasta en tres minutos y medio: la red tiene que descontar mientras navega y reaccionar en cuanto se acaba.</p><p>La interfaz se llama <b>Gy</b> y usa la aplicación de <b>control de crédito</b> (<i>Diameter Credit-Control Application</i>, número de aplicación 4). La definió la <b><a href="https://www.rfc-editor.org/rfc/rfc4006" target="_blank" rel="noopener">RFC 4006</a></b>, de 2005, y hoy la reemplaza la <b><a href="https://www.rfc-editor.org/rfc/rfc8506" target="_blank" rel="noopener">RFC 8506</a></b>, de 2019, que corrige y aclara el texto sin cambiar la idea; el 3GPP la adapta para el cobro móvil en su norma TS 32.299. Del lado de la red, quien pregunta es el PCEF dentro del PGW; del otro, el OCS.</p><p>La idea central es la <b>cuota</b> (<i>quota</i>): el OCS no le dice al PGW «este cliente tiene 500 MB», sino «te reservo 50 MB; cuando los gastes, vuelve». Así nunca se entrega más de lo que hay, y el saldo queda reservado en el OCS mientras se usa.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una barra de bocadillos con fichas. El cliente tiene saldo en su tarjeta, pero el mozo no le sirve toda la noche a cuenta: le da diez fichas, y cuando se le acaban, el cliente vuelve a la caja a pedir diez más, que la caja descuenta de su saldo. Cuando el saldo no alcanza para diez, la caja le da las que quedan y le avisa: «son las últimas». Cuando se terminan, el mozo ya sabe qué hacer: deja de servir o lo manda a la caja a recargar.</p></div><div class="prose"><p>Una sesión de datos prepago recorre tres tipos de pedido, todos CCR con su CCA:</p><ol class="steps"><li><span><b>CCR-I</b> (<i>INITIAL_REQUEST</i>, <code>CC-Request-Type</code> = 1), al abrir la sesión. El PGW pide unidades con el AVP <code>Requested-Service-Unit</code>. El OCS mira el saldo, reserva una parte y la entrega en <code>Granted-Service-Unit</code>, por ejemplo 50 MB, con un <code>Validity-Time</code>: vuelve antes de una hora aunque no la hayas gastado.</span></li><li><span><b>CCR-U</b> (<i>UPDATE_REQUEST</i>, tipo 2), cada vez que la cuota se gasta o está por gastarse. El PGW informa cuánto se usó en <code>Used-Service-Unit</code> y pide más. El OCS descuenta lo usado del saldo, libera lo que sobró de la reserva y entrega una cuota nueva.</span></li><li><span><b>CCR-T</b> (<i>TERMINATION_REQUEST</i>, tipo 3), al cerrar la sesión. El PGW informa el último consumo y el OCS cierra la cuenta.</span></li></ol><p>Cuando el saldo no alcanza para una cuota completa, el OCS entrega lo que queda y agrega el AVP <code>Final-Unit-Indication</code>: «estas son las últimas unidades». Adentro va qué hacer cuando se gasten, en <code>Final-Unit-Action</code>: <code>TERMINATE</code> (0, cerrar la sesión), <code>REDIRECT</code> (1, mandar al cliente a una página, normalmente la de recarga) o <code>RESTRICT_ACCESS</code> (2, dejar pasar solo ciertos destinos). Si el cliente pide más cuando ya no hay nada, el OCS contesta con el resultado <code>4012</code>, <i>DIAMETER_CREDIT_LIMIT_REACHED</i>.</p></div><figure class="fig fig-flujo" id="13-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 660" style="min-width:760px" role="img" aria-label="Flujo de una sesión prepago por Gy. El teléfono abre una sesión; el PGW manda un CCR-I y el OCS reserva 50 MB de 120; el cliente navega; con los 50 MB gastados, CCR-U y el OCS entrega otros 50; con esos gastados, otro CCR-U y el OCS entrega los últimos 20 con Final-Unit-Indication y la acción REDIRECT; al gastarlos, el PGW manda al teléfono al portal de recarga; al cerrar, CCR-T con el último consumo. A la derecha, el saldo baja de 120 a 0 MB en escalones.">
+  <defs>
+    <marker id="r133-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="r133-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="r133-fl-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+  </defs>
+  <rect x="30" y="14" width="160" height="50" rx="10" class="caja"/><text x="110" y="45" text-anchor="middle" class="t t-b">Teléfono</text>
+  <rect x="290" y="14" width="180" height="50" rx="10" class="caja"/><text x="380" y="36" text-anchor="middle" class="t t-b">PGW (PCEF)</text><text x="380" y="54" text-anchor="middle" class="t t-m">pregunta</text>
+  <rect x="580" y="14" width="160" height="50" rx="10" class="c-apl"/><text x="660" y="36" text-anchor="middle" class="t t-b">OCS</text><text x="660" y="54" text-anchor="middle" class="t">lleva el saldo</text>
+  <line x1="110" y1="64" x2="110" y2="600" class="vida"/>
+  <line x1="380" y1="64" x2="380" y2="600" class="vida"/>
+  <line x1="660" y1="64" x2="660" y2="600" class="vida"/>
+
+  
+  <line x1="110" y1="96" x2="378" y2="96" class="ln" style="stroke-width:2" marker-end="url(#r133-fl)"/>
+  <text x="122" y="88" class="t">① abre una sesión de datos</text>
+  
+  <line x1="380" y1="136" x2="658" y2="136" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r133-fl-apl)"/>
+  <text x="392" y="128" class="t">② <tspan class="t-mono t-b">CCR-I</tspan> · Requested-Service-Unit</text>
+  <line x1="660" y1="174" x2="382" y2="174" class="ln s-apl" style="stroke-width:2" marker-end="url(#r133-fl-apl)"/>
+  <text x="392" y="166" class="t">③ <tspan class="t-mono t-b">CCA</tspan> · Granted 50 MB, 2001</text>
+  
+  <rect x="104" y="196" width="12" height="70" rx="3" class="c-enl"/>
+  <text x="128" y="236" class="t">④ navega y gasta</text>
+  
+  <line x1="380" y1="284" x2="658" y2="284" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r133-fl-apl)"/>
+  <text x="392" y="276" class="t">⑤ <tspan class="t-mono t-b">CCR-U</tspan> · Used 50 MB, pide más</text>
+  <line x1="660" y1="322" x2="382" y2="322" class="ln s-apl" style="stroke-width:2" marker-end="url(#r133-fl-apl)"/>
+  <text x="392" y="314" class="t">⑥ <tspan class="t-mono t-b">CCA</tspan> · Granted 50 MB</text>
+  <rect x="104" y="330" width="12" height="52" rx="3" class="c-enl"/>
+  
+  <line x1="380" y1="398" x2="658" y2="398" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r133-fl-apl)"/>
+  <text x="392" y="390" class="t">⑦ <tspan class="t-mono t-b">CCR-U</tspan> · Used 50 MB, pide más</text>
+  <line x1="660" y1="436" x2="382" y2="436" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r133-fl-apl)"/>
+  <text x="392" y="428" class="t">⑧ <tspan class="t-mono t-b">CCA</tspan> · Granted 20 MB</text>
+  <text x="392" y="456" class="t k-warm t-b">+ Final-Unit-Indication: REDIRECT</text>
+  <rect x="104" y="444" width="12" height="40" rx="3" class="c-enl"/>
+  
+  <line x1="380" y1="506" x2="112" y2="506" class="ln s-warm" style="stroke-width:2.4" marker-end="url(#r133-fl-w)"/>
+  <text x="128" y="498" class="t k-warm">⑨ solo el portal de recarga</text>
+  
+  <line x1="380" y1="564" x2="658" y2="564" class="ln s-apl" style="stroke-width:2" marker-end="url(#r133-fl-apl)"/>
+  <text x="392" y="556" class="t">⑩ <tspan class="t-mono t-b">CCR-T</tspan> · Used 20 MB, cierro</text>
+  <line x1="660" y1="590" x2="382" y2="590" class="ln s-apl" style="stroke-width:1.6" marker-end="url(#r133-fl-apl)"/>
+
+  
+  <text x="840" y="90" text-anchor="middle" class="t t-b">Saldo en el OCS</text>
+  <line x1="780" y1="110" x2="780" y2="600" class="ln"/>
+  <rect x="790" y="110" width="110" height="170" class="c-enl"/><text x="845" y="200" text-anchor="middle" class="t t-b">120 MB</text>
+  <rect x="790" y="280" width="80" height="116" class="c-enl"/><text x="830" y="342" text-anchor="middle" class="t t-b">70</text>
+  <rect x="790" y="396" width="40" height="168" class="c-enl"/><text x="850" y="484" class="t t-b">20</text>
+  <rect x="790" y="564" width="2" height="36" class="c-enl"/><text x="804" y="590" class="t t-b k-warm">0</text>
+  <text x="840" y="626" text-anchor="middle" class="t t-m">baja con cada Used</text>
+  <text x="30" y="640" class="t t-m">Cada cuota queda reservada en el OCS hasta que el PGW informa cuánto se usó; lo usado se descuenta y lo que sobra se libera.</text>
+</svg></div><figcaption><b>Una sesión prepago por Gy hasta que se acaba el saldo.</b> Tres participantes: el teléfono, el PGW (con su PCEF) y el OCS de Fibra Ejemplo; el tiempo corre hacia abajo y a la derecha se ve el saldo. ① El teléfono abre una sesión de datos. ② El PGW manda un CCR-I pidiendo unidades y ③ el OCS reserva 50 MB de los 120 que hay y los entrega. ④ El cliente navega. ⑤ Gastados los 50 MB, CCR-U con <code>Used-Service-Unit</code> = 50 MB y ⑥ el OCS descuenta y entrega otros 50. ⑦ Al gastarlos, otro CCR-U, y ⑧ el OCS entrega los 20 MB que quedan con <code>Final-Unit-Indication</code> y la acción <code>REDIRECT</code>. ⑨ Al gastarse, el PGW manda al teléfono al portal de recarga. ⑩ Al cerrar la sesión, CCR-T con el último consumo. A la derecha, el saldo baja de 120 a 0 MB en escalones.</figcaption></figure><div class="prose"><p>Hay un detalle de diseño que conviene conocer: ¿qué hace el PGW si el OCS no contesta? Lo decide el AVP <code>Credit-Control-Failure-Handling</code>, que el OCS manda al empezar: <code>TERMINATE</code> (cortar), <code>CONTINUE</code> (dejar navegar y cobrar después) o <code>RETRY_AND_TERMINATE</code> (probar con otro OCS y, si tampoco, cortar). El PGW espera la respuesta un tiempo fijo, el temporizador <b>Tx</b>, que la RFC sugiere en 10 segundos. Es la misma decisión de negocio que el capítulo <a href="16-operar-escalar-y-proteger.html">Operar, escalar y proteger</a> plantea para el Wi-Fi de la sede: ¿dejar afuera a todos o dejar pasar sin control mientras el servidor vuelve?</p><p>Mira una sesión entera, pedido por pedido, y lo que pasa cuando se acaba el saldo.</p></div><div class="lab" id="13-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Se acaba el saldo</h3></div><p class="hint">Elige el saldo del cliente prepago, el tamaño de la cuota que entrega el OCS y a qué velocidad navega. Avanza pedido por pedido (o deja correr el reloj) y mira cada CCR y CCA de Gy con sus AVP, el saldo y la reserva en el OCS. Cuando lleguen las últimas unidades, cambia la acción final (cortar, redirigir o restringir) y mira qué le pide el PCRF al PGW por Gx.</p><style>
+[id="13-lab-1"] svg{min-width:480px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="13-lab-1"] .d13a-box{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="13-lab-1"] .d13a-box.on{fill:var(--c-apl-s);stroke:var(--c-apl);stroke-width:2.5}
+[id="13-lab-1"] .d13a-n{fill:var(--ink);font-size:14px;font-weight:700}
+[id="13-lab-1"] .d13a-s{fill:var(--muted);font-size:12px}
+[id="13-lab-1"] .d13a-msg{stroke:var(--c-apl);stroke-width:3;fill:none}
+[id="13-lab-1"] .d13a-msg.gx{stroke:var(--c-tra)}
+[id="13-lab-1"] .d13a-msg.w{stroke:var(--warm)}
+[id="13-lab-1"] .d13a-mt{fill:var(--ink);font:700 12px var(--f-mono)}
+[id="13-lab-1"] .d13a-bg{fill:var(--grid)}
+[id="13-lab-1"] .d13a-sal{fill:var(--good)}
+[id="13-lab-1"] .d13a-res{fill:var(--accent)}
+[id="13-lab-1"] .d13a-con{fill:var(--warm);opacity:.55}
+[id="13-lab-1"] .d13a-log{margin:0;max-height:230px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--paper);border:1px solid var(--line);font:500 .76rem/1.5 var(--f-mono);color:var(--ink)}
+[id="13-lab-1"] .d13a-log div{padding:3px 0;border-bottom:1px dashed var(--line)}
+[id="13-lab-1"] .d13a-log div:last-child{border-bottom:0;font-weight:700}
+[id="13-lab-1"] .d13a-log .gx{color:var(--c-tra)}
+[id="13-lab-1"] .d13a-log .gy{color:var(--c-apl)}
+[id="13-lab-1"] .d13a-log .w{color:var(--warm)}
+</style>
+<div class="ctls">
+  <label class="ctl">Saldo del cliente <output id="d13a-sv">120 MB</output><input type="range" id="d13a-s" min="20" max="600" step="10" value="120" aria-label="Saldo inicial en megabytes"></label>
+  <label class="ctl">Cuota que entrega el OCS <output id="d13a-qv">50 MB</output><input type="range" id="d13a-q" min="10" max="200" step="10" value="50" aria-label="Tamaño de cada cuota en megabytes"></label>
+  <label class="ctl">Velocidad a la que navega <output id="d13a-vv">10 Mbps</output><input type="range" id="d13a-v" min="1" max="50" step="1" value="10" aria-label="Velocidad de consumo en megabits por segundo"></label>
+</div>
+<div class="opciones">
+  <label>Qué hacer con las últimas unidades (Final-Unit-Action)
+    <select id="d13a-fua">
+      <option value="1">REDIRECT: mandar al portal de recarga</option>
+      <option value="2">RESTRICT_ACCESS: dejar solo ciertos destinos</option>
+      <option value="0">TERMINATE: cerrar la sesión</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="d13a-sig" class="primary">Siguiente mensaje ▶</button>
+  <button type="button" id="d13a-run" aria-pressed="false">Dejar correr</button>
+  <button type="button" id="d13a-rec" disabled>Recargar 500 MB</button>
+  <button type="button" id="d13a-ini">Empezar de nuevo</button>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="d13a-svg" viewBox="0 0 600 190" role="img" aria-label="El PGW, el PCRF y el OCS con el mensaje actual, y la barra del saldo"></svg></div>
+<div class="readout texto" id="d13a-out" aria-live="polite"></div>
+<div class="d13a-log" id="d13a-log" tabindex="0" aria-label="Registro de los mensajes de Gy y Gx"></div>
+<p class="hint">Los mensajes están resumidos: un CCR real lleva además Session-Id, Origin-Host, Origin-Realm, el número de línea y otros AVP. Los tiempos son de ejemplo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Sigue una sesión prepago en el simulador de Gy</h3></div><p>Vas a correr el simulador de Gy del proyecto de ejemplo del curso: un PGW y un OCS que se mandan los mensajes del control de crédito en tu computadora, sin red. Necesitas el proyecto <code>aaa-ejemplo</code> instalado con su entorno virtual (su <code>README.md</code> explica cómo).</p><p>Con el entorno activado, dentro de la carpeta <code>aaa-ejemplo</code>, los comandos son iguales en Windows, macOS y Linux:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m diameter.gy --saldo-mb 25 --cuota-mb 10 --accion redirect</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m diameter.gy --saldo-mb 25 --cuota-mb 10 --accion redirect --hex</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m cap13.solucion</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Con el primero, una línea prepago de 25 MB navega con cuotas de 10 MB. Busca la presentación (<code>CER</code> y <code>CEA</code>, con <code>Auth-Application-Id = 4</code>), el <code>CCR</code> con <code>CC-Request-Type = INITIAL_REQUEST (1)</code> y la primera cuota concedida: <code>CC-Total-Octets = 10,000,000 bytes (10.0 MB)</code>.</span></li><li><span>Sigue los <code>CCR</code> de tipo <code>UPDATE_REQUEST (2)</code>: cada uno informa lo usado en <code>Used-Service-Unit</code>. Encuentra la respuesta que concede solo 5 MB con <code>Final-Unit-Indication</code> y <code>Final-Unit-Action = REDIRECT (1)</code>, y la siguiente, con <code>Result-Code = 4012 DIAMETER_CREDIT_LIMIT_REACHED</code>. El resumen final dice <code>14 mensajes (5 CCR), 25 MB usados, saldo final 0 MB</code>.</span></li><li><span>Con <code>--hex</code>, ubica en los primeros 20 bytes del primer <code>CCR</code> (<code>01 00 01 50 c0 00 01 10 00 00 00 04 …</code>) la versión, la longitud (336), las banderas (<code>c0</code>: pedido y apto para proxy), el comando (<code>0x110</code>, 272) y la aplicación (4).</span></li><li><span>La solución repite la línea con <code>TERMINATE</code> y <code>REDIRECT</code> en una tabla y compara el cobro con RADIUS.</span></li></ol><p><b>Qué observar:</b> la cuota se autoriza <b>antes</b> de usarse, así que el saldo nunca se pasa: cuando no alcanza para 10 MB, el OCS da los 5 que quedan y avisa que son los últimos. En medio aparece un par <code>DWR</code>/<code>DWA</code>: la vigilancia entre pares, aunque haya trabajo. Con <code>REDIRECT</code> la sesión no se corta, pasa a la política de recarga, que en la red real cambia el PCRF por Gx. La comparación final con RADIUS muestra la diferencia de fondo: la contabilidad de RADIUS cuenta lo que ya se usó y, para cortar a tiempo, el servidor tiene que mandar un CoA o un Disconnect.</p></div></section>
+<section><h2>Agentes Diameter, roaming y una red de confianza con grietas</h2><div class="prose"><p>En una red pequeña, cada PGW podría tener una conexión directa con cada PCRF y cada OCS. En un operador con decenas de PGW y varios servidores de cada tipo, eso es una maraña. Diameter resuelve el problema con <b>agentes</b> (<i>agents</i>): nodos intermedios que reciben mensajes y los llevan a su destino según el dominio. La <a href="https://www.rfc-editor.org/rfc/rfc6733" target="_blank" rel="noopener">RFC 6733</a> define cuatro tipos: <b>relay</b> (retransmisor, pasa el mensaje según su <code>Destination-Realm</code>), <b>proxy</b> (además puede cambiarlo), <b>redirect</b> (contesta «el que buscas está en tal nodo») y <b>translation</b> (traduce, por ejemplo, a RADIUS).</p><p>En la práctica, cada operador pone en el centro de su núcleo un <b>DRA</b> (<i>Diameter Routing Agent</i>, agente de enrutamiento Diameter) que concentra las conexiones y reparte la carga, con la misma idea de los proxies por <i>realm</i> del capítulo <a href="07-proxies-realms-y-radsec.html">Proxies, realms y RadSec</a>. Los dominios del 3GPP tienen una forma fija, como <code>epc.mnc001.mcc001.3gppnetwork.org</code>.</p><h3>El roaming</h3><p>Cuando una persona viaja a otro país y su teléfono se registra en una red extranjera, el MME de esa red tiene que hablar por S6a con el HSS del operador de origen, que es el único que tiene la clave de la SIM. Esos mensajes cruzan entre operadores por el <b>IPX</b> (<i>IP Packet Exchange</i>, intercambio de paquetes IP), una red privada de interconexión entre operadores que administran proveedores especializados bajo las reglas de la <b>GSMA</b> (la asociación mundial de operadores móviles). En el borde de cada operador hay un <b>DEA</b> (<i>Diameter Edge Agent</i>, agente Diameter de borde), el único punto por donde entran y salen los mensajes de otras redes.</p></div><figure class="fig fig-arquitectura" id="13-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:760px" role="img" aria-label="Arquitectura del roaming: una visitante en otro país. A la izquierda, la red visitada con su antena, su MME y su agente de borde DEA. En el centro, la red de interconexión IPX con un agente que enruta por dominio. A la derecha, la red de origen con su DEA, su DRA central y su HSS. El pedido de autenticación S6a sale del MME visitado, cruza los dos DEA y el IPX y llega al HSS; la respuesta vuelve por el mismo camino. En rojo, un mensaje falso que entra por el IPX y el filtro del DEA de origen que lo detiene.">
+  <defs>
+    <marker id="r134-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="r134-fl-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+  </defs>
+  <rect x="10" y="40" width="300" height="300" rx="12" class="d-oper"/>
+  <text x="160" y="30" text-anchor="middle" class="t t-b k-oper">RED VISITADA (otro país)</text>
+  <rect x="340" y="40" width="250" height="300" rx="12" class="d-inet"/>
+  <text x="465" y="30" text-anchor="middle" class="t t-b k-inet">INTERCONEXIÓN (IPX)</text>
+  <rect x="620" y="40" width="330" height="300" rx="12" class="d-sis"/>
+  <text x="785" y="30" text-anchor="middle" class="t t-b k-sis">RED DE ORIGEN</text>
+
+  <rect x="30" y="70" width="120" height="50" rx="10" class="caja"/><text x="90" y="100" text-anchor="middle" class="t t-b">Antena</text>
+  <rect x="30" y="200" width="120" height="56" rx="10" class="caja"/><text x="90" y="224" text-anchor="middle" class="t t-b">MME</text><text x="90" y="244" text-anchor="middle" class="t t-m">visitado</text>
+  <line x1="90" y1="120" x2="90" y2="200" class="ln ln-d"/>
+  <rect x="190" y="200" width="100" height="56" rx="10" class="caja"/><text x="240" y="224" text-anchor="middle" class="t t-b">DEA</text><text x="240" y="244" text-anchor="middle" class="t t-m">borde</text>
+
+  <rect x="400" y="196" width="130" height="64" rx="10" class="caja"/><text x="465" y="222" text-anchor="middle" class="t t-b">Agente IPX</text><text x="465" y="242" text-anchor="middle" class="t t-m">enruta por dominio</text>
+
+  <rect x="640" y="200" width="100" height="56" rx="10" class="caja"/><text x="690" y="224" text-anchor="middle" class="t t-b">DEA</text><text x="690" y="244" text-anchor="middle" class="t t-m">filtra</text>
+  <rect x="780" y="200" width="70" height="56" rx="10" class="caja"/><text x="815" y="233" text-anchor="middle" class="t t-b">DRA</text>
+  <rect x="870" y="194" width="70" height="68" rx="10" class="c-apl"/><text x="905" y="226" text-anchor="middle" class="t t-b">HSS</text><text x="905" y="246" text-anchor="middle" class="t">claves</text>
+
+  
+  <line x1="150" y1="218" x2="188" y2="218" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r134-fl-apl)"/>
+  <line x1="290" y1="218" x2="398" y2="218" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r134-fl-apl)"/>
+  <line x1="530" y1="218" x2="638" y2="218" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r134-fl-apl)"/>
+  <line x1="740" y1="218" x2="778" y2="218" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r134-fl-apl)"/>
+  <line x1="850" y1="218" x2="868" y2="218" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#r134-fl-apl)"/>
+  <text x="345" y="186" class="t k-apl t-b">① AIR por S6a · Destination-Realm de la SIM</text>
+  
+  <line x1="868" y1="242" x2="852" y2="242" class="ln s-apl" style="stroke-width:1.6" marker-end="url(#r134-fl-apl)"/>
+  <line x1="778" y1="242" x2="742" y2="242" class="ln s-apl" style="stroke-width:1.6" marker-end="url(#r134-fl-apl)"/>
+  <line x1="638" y1="242" x2="532" y2="242" class="ln s-apl" style="stroke-width:1.6" marker-end="url(#r134-fl-apl)"/>
+  <line x1="398" y1="242" x2="292" y2="242" class="ln s-apl" style="stroke-width:1.6" marker-end="url(#r134-fl-apl)"/>
+  <line x1="188" y1="242" x2="152" y2="242" class="ln s-apl" style="stroke-width:1.6" marker-end="url(#r134-fl-apl)"/>
+  <text x="345" y="282" class="t k-apl">② AIA con los vectores, por el mismo camino</text>
+
+  
+  <rect x="380" y="80" width="170" height="48" rx="10" class="caja" style="stroke:var(--warm);stroke-dasharray:4 3"/>
+  <text x="465" y="100" text-anchor="middle" class="t t-b k-warm">Nodo falso</text><text x="465" y="118" text-anchor="middle" class="t k-warm">dice ser otro operador</text>
+  <path d="M550 104 C610 104 650 130 680 196" class="ln s-warm" style="stroke-width:2.4;stroke-dasharray:6 4" marker-end="url(#r134-fl-w)"/>
+  <text x="706" y="150" class="t k-warm">Cancel-Location falso</text>
+  <circle cx="690" cy="182" r="11" class="caja" style="stroke:var(--warm);stroke-width:2"/>
+  <path d="M684 176l12 12M696 176l-12 12" class="ln s-warm" style="stroke-width:2"/>
+
+  <rect x="30" y="364" width="900" height="92" rx="10" class="caja"/>
+  <text x="50" y="390" class="t t-b">Lo que debe hacer el DEA de borde:</text>
+  <text x="50" y="412" class="t">· dejar pasar solo los mensajes que tienen sentido en cada dirección (un visitado pide vectores; no cambia perfiles)</text>
+  <text x="50" y="432" class="t">· comprobar que el Origin-Realm coincida con la conexión por la que llegó el mensaje, y registrar todo</text>
+  <text x="50" y="450" class="t t-m">La protección TLS o IPsec es salto por salto: Diameter no trae una firma de punta a punta.</text>
+</svg></div><figcaption><b>Una visitante en roaming: S6a cruza dos operadores.</b> A la izquierda, la red visitada en otro país, con su antena, su MME y su DEA de borde. En el centro, la red de interconexión IPX, con un agente que enruta por dominio. A la derecha, la red de origen, con su DEA, su DRA central y su HSS. El pedido de autenticación (flechas de color) sale del MME visitado, cruza los dos DEA y el IPX y llega al HSS por el dominio de la SIM; la respuesta vuelve por el mismo camino. En rojo, dos riesgos: un mensaje falso que entra por el IPX haciéndose pasar por otro operador, y el filtro del DEA que debería detenerlo.</figcaption></figure><div class="prose"><h3>Los riesgos de una red de confianza</h3><p>Diameter heredó de las redes de telefonía viejas una suposición peligrosa: <b>dentro de la red de interconexión, todos son de confianza.</b> La conexión entre pares puede ir cifrada con TLS o IPsec, pero esa protección es salto por salto. Un mensaje que llega desde el IPX con un <code>Origin-Realm</code> de otro operador se cree, porque Diameter no trae una firma de punta a punta que pruebe de dónde salió.</p><p>Los investigadores y la propia GSMA documentaron lo que puede hacer quien consigue acceso a esa red: pedir la ubicación de un abonado ajeno, mandar un <code>Cancel-Location</code> falso que deja a un teléfono sin servicio o bajar un perfil para cometer fraude. Son los problemas que tuvo antes la señalización de la telefonía, <b>SS7</b> (<i>Signalling System No. 7</i>, sistema de señalización número 7).</p><p>La defensa es la de cualquier frontera: el DEA filtra según la interfaz y el sentido (un operador visitado puede pedir vectores, no cambiar perfiles), comprueba que el dominio de origen coincida con la conexión y anota todo; el mercado ofrece cortafuegos de señalización para eso. La lección vale también para RADIUS: una red privada no es una red segura.</p></div></section>
+<section><h2>5G: funciones que se llaman por HTTP/2, y lo que sigue usando Diameter</h2><div class="prose"><p>El núcleo 5G, que el 3GPP describe en la norma TS 23.501, cambió la forma de conversar. En lugar de interfaces punto a punto con Diameter, usa una <b>arquitectura basada en servicios</b> (<i>Service-Based Architecture</i>, SBA): cada función de red ofrece un conjunto de servicios por <b>HTTP/2</b>, la versión del protocolo de la web que permite muchos pedidos a la vez por la misma conexión, con datos en <b>JSON</b> (<i>JavaScript Object Notation</i>, notación de objetos de JavaScript). Las funciones se encuentran preguntando a un directorio, la <b>NRF</b> (<i>Network Repository Function</i>, función de repositorio de red).</p><p>Las piezas del AAA cambian de nombre y de idioma, pero no de papel:</p><div class="tbl"><table><thead><tr><th>Papel</th><th>4G (Diameter)</th><th>5G (servicios sobre HTTP/2)</th></tr></thead><tbody><tr><td>Controlar la puerta</td><td>MME</td><td><b>AMF</b> (<i>Access and Mobility Management Function</i>, función de gestión del acceso y la movilidad)</td></tr><tr><td>Autenticar y guardar el perfil</td><td>HSS, por S6a</td><td><b>AUSF</b> (<i>Authentication Server Function</i>, función de servidor de autenticación) y <b>UDM</b> (<i>Unified Data Management</i>, gestión unificada de datos)</td></tr><tr><td>Decidir las políticas</td><td>PCRF, por Gx</td><td><b>PCF</b> (<i>Policy Control Function</i>, función de control de políticas)</td></tr><tr><td>Cobrar en línea</td><td>OCS, por Gy</td><td><b>CHF</b> (<i>Charging Function</i>, función de cobro), con el servicio <code>Nchf</code></td></tr><tr><td>Proteger la frontera con otros operadores</td><td>DEA</td><td><b>SEPP</b> (<i>Security Edge Protection Proxy</i>, proxy de protección del borde)</td></tr></tbody></table></div><p>El SEPP es la corrección de lo que falló en el roaming de 4G: entre dos SEPP los mensajes van protegidos de punta a punta y el SEPP de llegada comprueba que vengan de quien dicen venir.</p><p>Diameter no desapareció. Muchas redes 5G arrancaron <b>no autónomas</b> (<i>Non-Standalone</i>, NSA): radio 5G con el núcleo 4G y todo su Diameter. El roaming con redes 4G sigue pasando por S6a, la voz sobre 4G y su plataforma, el <b>IMS</b> (<i>IP Multimedia Subsystem</i>, subsistema multimedia IP), usan Diameter, y las redes conviven años con funciones que hablan los dos idiomas.</p></div></section>
+<section><h2>RADIUS en la red móvil: el APN privado de la empresa</h2><div class="prose"><p>Hay un rincón de la red móvil donde RADIUS sigue en su elemento, y es justo donde se cruza con el AAA corporativo de este curso. Una empresa puede contratar un <b>APN privado</b> (<i>Access Point Name</i>, nombre del punto de acceso): una red de datos móvil propia, a la que solo entran sus líneas, que en lugar de salir a Internet llega a la red de la empresa.</p><p>Cuando una de esas líneas abre una sesión, el PGW puede actuar como <b>cliente RADIUS</b> y preguntarle al servidor de la empresa por la interfaz <b>SGi</b> (norma 3GPP TS 29.061): un Access-Request con el número de la línea, el IMSI y, si los hay, un usuario y una clave. El servidor contesta Access-Accept (a veces con la dirección IP de la línea) o Access-Reject, y después recibe la contabilidad. Para él, el PGW es un equipo de red más.</p><p>Fibra Ejemplo lo va a usar para sus propios técnicos. Las tabletas de Jorge, Marta y Raúl llevan una SIM de la propia operadora con un APN privado, <code>campo.fibraejemplo.example</code>; cuando una tableta se conecta, el PGW del operador anfitrión le pregunta a <code>aaa-1</code>, el mismo servidor de la sede y la VPN, si esa línea sigue habilitada. Si una tableta se pierde, Irene la da de baja en un solo lugar y deja de entrar por el móvil, por la VPN y por el Wi-Fi a la vez.</p></div></section>
+<section><h2>Fibra Ejemplo como operador móvil virtual</h2><div class="prose"><p>Fibra Ejemplo no va a construir antenas: será un <b>OMV</b> (operador móvil virtual; en inglés <i>MVNO</i>, <i>Mobile Virtual Network Operator</i>), una empresa que vende líneas con su marca sobre la red de otro, el <b>operador anfitrión</b> (<i>host operator</i>). Entre «revender con otra marca» y «tener todo menos las antenas» hay un abanico, y lo que se elige define qué parte del AAA queda en cada lado:</p><ul><li><b>OMV liviano</b> (<i>light MVNO</i>): el anfitrión pone todo, SIM, HSS, PCRF y OCS incluidos; el OMV, la marca, la venta y la atención.</li><li><b>OMV con cobro propio</b>: el saldo lo lleva un OCS del OMV, conectado por Gy al PGW del anfitrión, que pone lo demás.</li><li><b>OMV completo</b> (<i>full MVNO</i>): su propio código de red, SIM, HSS, PCRF y OCS; del anfitrión, la radio y a veces el PGW.</li></ul><p>Fernando y Silvana, la arquitecta de sistemas, eligen el camino del medio para empezar: SIM y HSS del anfitrión, y un OCS propio para tener libertad comercial en el prepago. Así, el AAA del móvil de Fibra Ejemplo queda repartido así:</p><div class="tbl"><table><thead><tr><th>Pieza</th><th>Quién la pone</th><th>Protocolo con el otro lado</th></tr></thead><tbody><tr><td>Radio, MME, SGW y PGW</td><td>Operador anfitrión</td><td>—</td></tr><tr><td>SIM y HSS (autenticar la línea)</td><td>Operador anfitrión</td><td>—</td></tr><tr><td>PCRF (velocidad y reglas)</td><td>Operador anfitrión, con los planes que le pasa Fibra Ejemplo</td><td>—</td></tr><tr><td>OCS (saldo prepago y bolsas)</td><td>Fibra Ejemplo, <code>ocs-1</code> y <code>ocs-2</code></td><td>Diameter Gy, desde el PGW del anfitrión</td></tr><tr><td>RADIUS del APN privado de los técnicos</td><td>Fibra Ejemplo, <code>aaa-1</code> y <code>aaa-2</code></td><td>RADIUS por SGi</td></tr><tr><td>Facturación, venta y atención</td><td>Fibra Ejemplo</td><td>Registros de consumo que entrega el anfitrión</td></tr></tbody></table></div><p>Irene se queda con dos tareas nuevas: que <code>ocs-1</code> y <code>ocs-2</code> acepten conexiones Diameter solo desde los nodos del anfitrión, por TLS y a través de su propio agente de borde, y que la decisión de qué pasa si los dos OCS se caen (<code>Credit-Control-Failure-Handling</code>) se escriba con el área comercial antes del lanzamiento, no la noche del problema.</p><p>Compara los dos protocolos haciendo el mismo trabajo.</p></div><div class="lab" id="13-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>RADIUS frente a Diameter</h3></div><p class="hint">Manda el mismo trabajo (autenticar una sesión, contar su consumo y cambiarle las reglas a mitad de camino) por RADIUS y por Diameter, lado a lado. Cuenta los mensajes y las conexiones. Después haz caer el servidor principal en el segundo que elijas y mira cuánto tarda cada protocolo en darse cuenta, cuántos pedidos quedan esperando y por dónde sigue el trabajo.</p><style>
+[id="13-lab-2"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="13-lab-2"] .d13b-t{fill:var(--ink);font-size:13px;font-weight:700}
+[id="13-lab-2"] .d13b-s{fill:var(--muted);font-size:12px}
+[id="13-lab-2"] .d13b-eje{stroke:var(--line);stroke-width:1.5}
+[id="13-lab-2"] .d13b-m1{fill:var(--c-red)}
+[id="13-lab-2"] .d13b-m2{fill:var(--good)}
+[id="13-lab-2"] .d13b-in{fill:var(--c-tra)}
+[id="13-lab-2"] .d13b-wd{fill:var(--muted)}
+[id="13-lab-2"] .d13b-hueco{fill:var(--warm-soft);stroke:var(--warm);stroke-width:1}
+[id="13-lab-2"] .d13b-falla{stroke:var(--warm);stroke-width:2.5;stroke-dasharray:5 4}
+[id="13-lab-2"] .d13b-ft{fill:var(--warm);font-size:12px;font-weight:700}
+[id="13-lab-2"] .d13b-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+</style>
+<div class="ctls">
+  <label class="ctl">Cae el servidor principal en el segundo <output id="d13b-fv">40</output><input type="range" id="d13b-f" min="5" max="115" step="5" value="40" aria-label="Segundo en que cae el servidor principal"></label>
+  <label class="ctl">Pedidos nuevos por segundo <output id="d13b-rv">10</output><input type="range" id="d13b-r" min="1" max="50" step="1" value="10" aria-label="Pedidos nuevos por segundo"></label>
+  <label class="ctl">RADIUS: espera por intento <output id="d13b-tv">3 s</output><input type="range" id="d13b-t" min="1" max="10" step="1" value="3" aria-label="Tiempo de espera de RADIUS por intento"></label>
+  <label class="ctl">RADIUS: reintentos <output id="d13b-nv">2</output><input type="range" id="d13b-n" min="0" max="5" step="1" value="2" aria-label="Reintentos de RADIUS"></label>
+  <label class="ctl">Diameter: vigilancia Tw <output id="d13b-wv">30 s</output><input type="range" id="d13b-w" min="6" max="30" step="2" value="30" aria-label="Temporizador de vigilancia de Diameter"></label>
+</div>
+<div class="opciones">
+  <label>Cómo cae el servidor
+    <select id="d13b-modo">
+      <option value="silencio">Se cuelga o se corta la red (silencio total)</option>
+      <option value="tcp">El proceso muere y el sistema cierra la conexión</option>
+      <option value="no">No cae (solo comparar los mensajes)</option>
+    </select></label>
+  <label>RADIUS con Status-Server
+    <select id="d13b-ss">
+      <option value="0">Apagado: descubre la caída con pedidos reales</option>
+      <option value="6">Encendido, cada 6 s</option>
+    </select></label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="d13b-svg" viewBox="0 0 640 260" role="img" aria-label="Dos líneas de tiempo de 120 segundos, RADIUS arriba y Diameter abajo, con los mensajes de la sesión, la caída del servidor y el hueco hasta que cada protocolo cambia al servidor de respaldo"></svg></div>
+<div class="d13b-cols">
+  <div class="readout texto" id="d13b-o1" aria-live="polite"></div>
+  <div class="readout texto" id="d13b-o2" aria-live="polite"></div>
+</div>
+<p class="hint">Simplificado: RADIUS descubre la caída cuando un pedido agota sus intentos y marca el servidor como caído 60 s; después vuelve a probar con un pedido real. Diameter, en silencio, manda un DWR tras Tw sin tráfico y cambia de par si pasa otro Tw sin respuesta (RFC 3539); los pedidos pendientes se reenvían al otro par con la bandera T. Además, cada aplicación tiene su propio temporizador (en Gy, Tx, de 10 s) que puede mandar un pedido al otro par antes de que la vigilancia termine.</p></div><div class="caso"><b>Un caso real</b><p>Un operador móvil virtual de la región lanzó su prepago con un OCS propio, conectado por Gy a la red del operador anfitrión. En la configuración inicial, el <code>Credit-Control-Failure-Handling</code> quedó en <code>CONTINUE</code>, puesto «para no molestar a los clientes» durante las pruebas. Meses después, una actualización dejó al OCS mudo una noche: los PGW esperaron sus diez segundos y siguieron dejando navegar a todos sin descontar nada. Fue una noche de datos regalados a toda la base prepago. El operador cambió la regla a <code>RETRY_AND_TERMINATE</code> con un segundo OCS en otro sitio, y agregó una alarma por sesiones abiertas sin pedidos de cuota.</p></div><div class="ml"><b>En la práctica</b><p>Cuando un cliente prepago dice «tengo saldo y no navego», el problema puede estar en tres lugares, y cada uno deja una huella distinta. Si el OCS registró un <code>4012</code> (crédito agotado) para esa línea, el saldo que ve el cliente no es el que ve el OCS: una recarga que no llegó o una bolsa vencida. Si el OCS no tiene ni un pedido de esa línea, el problema está antes: la sesión no se abrió, y es un asunto de cobertura, del perfil en el HSS o del APN. Y si el OCS entregó cuota pero el cliente navega lento, es una regla de velocidad del PCRF, no del saldo.</p></div><div class="prose"><p>La idea con la que cierra este capítulo: <b>la red móvil nunca se apaga, así que su AAA tampoco: pares que se vigilan sin parar, mensajes en las dos direcciones y un saldo que se descuenta en cuotas mientras el cliente navega.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué tres diferencias de diseño separan a Diameter de RADIUS?</summary><p>Conexiones permanentes entre pares sobre TCP o SCTP (no UDP suelto); cualquiera de los dos habla primero por la misma conexión (en RADIUS, el CoA va por otro puerto), y los pares se vigilan con DWR/DWA.</p></details><details><summary>¿Para qué sirven CER/CEA y DWR/DWA?</summary><p>CER/CEA es la presentación al abrir la conexión: cada par dice quién es y qué aplicaciones atiende. DWR/DWA es la vigilancia: si la línea pasa un rato sin tráfico, un par pregunta si el otro sigue ahí, y si no contesta, da la conexión por caída.</p></details><details><summary>En S6a, ¿el HSS le manda al MME la clave secreta de la SIM?</summary><p>No. Le manda vectores de autenticación ya calculados: un desafío, la respuesta esperada, la prueba de que la red es legítima y las claves de cifrado. La clave secreta nunca sale del HSS.</p></details><details><summary>Un cliente prepago tiene 120 MB y el OCS entrega cuotas de 50 MB. ¿Cuántos CCR manda el PGW si el cliente gasta todo y después cierra la sesión?</summary><p>Cuatro: un CCR-I (recibe 50), un CCR-U (informa 50, recibe 50), otro CCR-U (informa 50, recibe los últimos 20 con Final-Unit-Indication) y un CCR-T al cerrar (informa los 20).</p></details><details><summary>¿Qué mensaje de Gx equivale al CoA de RADIUS, y en qué se diferencia su forma?</summary><p>El RAR (Re-Auth-Request) que manda el PCRF al PGW con las reglas nuevas. En RADIUS el servidor se vuelve cliente y escribe al equipo por otro puerto (3799); en Diameter el PCRF usa la misma conexión de siempre.</p></details><details><summary>¿Por qué el núcleo 5G no reemplazó del todo a Diameter?</summary><p>Porque muchas redes 5G son no autónomas y usan el núcleo 4G, el roaming con redes 4G sigue pasando por S6a, el IMS de la voz usa Diameter y las redes conviven durante años con funciones que hablan los dos idiomas.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué son los flujos (<i>streams</i>) de SCTP y qué problema de bloqueo de TCP evitan?<small>Pista: busca «SCTP streams head-of-line blocking <a href="https://www.rfc-editor.org/rfc/rfc9260" target="_blank" rel="noopener">RFC 9260</a>».</small></li><li>¿Cómo calcula una SIM su respuesta en la autenticación AKA y qué son los algoritmos Milenage?<small>Pista: busca «3GPP Milenage AKA».</small></li><li>¿Qué son el MCC y el MNC, y cómo se arma con ellos el IMSI de una SIM?<small>Pista: busca «estructura del IMSI MCC MNC MSIN».</small></li><li>¿Qué es el <i>zero rating</i> y qué discusión de neutralidad de red generó?<small>Pista: busca «zero rating neutralidad de red».</small></li><li>¿Qué es un CDR y cómo se usa en la facturación diferida del postpago, frente al cobro en línea del prepago?<small>Pista: busca «offline charging CDR Rf Ga».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc6733" target="_blank" rel="noopener">RFC 6733: Diameter Base Protocol (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc8506" target="_blank" rel="noopener">RFC 8506: Diameter Credit-Control Application (inglés) <small>norma</small></a><a class="vid" href="https://www.3gpp.org/DynaReport/29272.htm" target="_blank" rel="noopener">3GPP TS 29.272: interfaces S6a y S6d con el HSS (inglés) <small>norma</small></a><a class="vid" href="https://www.3gpp.org/DynaReport/29212.htm" target="_blank" rel="noopener">3GPP TS 29.212: control de políticas por Gx (inglés) <small>norma</small></a><a class="vid" href="https://www.3gpp.org/DynaReport/23501.htm" target="_blank" rel="noopener">3GPP TS 23.501: arquitectura del sistema 5G (inglés) <small>norma</small></a><a class="vid" href="https://aaramirez.github.io/telco/24-la-red-movil.html" target="_blank" rel="noopener">La red móvil: 4G y 5G por dentro, capítulo 24 de Cómo funciona un telco <small>lectura</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const X={pgw:90,pcrf:300,ocs:510};
+  const FUA=['TERMINATE','REDIRECT','RESTRICT_ACCESS'];
+  let st, pasos, timer=null;
+  const f=(x,d)=>x.toLocaleString('es',{maximumFractionDigits:d||0});
+  function nuevo(){
+    st={saldo:+$('#d13a-s').value,res:0,usado:0,t:0,fase:'ini',ultimas:false,n:0,fin:false,m:null};
+    pasos=[];$('#d13a-log').innerHTML='';$('#d13a-rec').disabled=true;
+    paro();dibujar(null);
+    $('#d13a-out').innerHTML='<span>Pulsa «Siguiente mensaje». El teléfono acaba de abrir una sesión de datos y el PGW tiene que preguntar por Gx qué reglas aplicar y por Gy cuánto puede dejar pasar.</span>';
+  }
+  function cuota(){return +$('#d13a-q').value;}
+  function vel(){return +$('#d13a-v').value;}
+  function seg(mb){return mb*8/vel();}
+  function log(cls,txt){const d=document.createElement('div');d.className=cls;d.textContent=txt;$('#d13a-log').appendChild(d);$('#d13a-log').scrollTop=1e6;}
+  function emit(m){st.n++;st.m=m;log(m.c,'['+reloj()+'] '+(m.de===m.a?'':m.de.toUpperCase()+' → '+m.a.toUpperCase()+'  ')+m.t);$('#d13a-out').innerHTML=m.e;}
+  function reloj(){const s=Math.round(st.t);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
+  function sig(){
+    if(st.fin){paro();return;}
+    const q=cuota();
+    switch(st.fase){
+      case 'ini':
+        emit({de:'pgw',a:'pcrf',c:'gx',t:'Gx CCR-I  CC-Request-Type=1 (INITIAL)',e:'<span class="big">Gx: el PGW pregunta las reglas</span><span>Primero, el PGW le pide al PCRF las reglas de la sesión con un CCR inicial.</span>'});st.fase='gxa';break;
+      case 'gxa':
+        emit({de:'pcrf',a:'pgw',c:'gx',t:'Gx CCA-I  Result-Code=2001  Charging-Rule-Install=prepago-datos  APN-AMBR=20 Mbps',e:'<span class="big">Gx: reglas instaladas</span><span>El PCRF contesta con la regla «prepago-datos» y una velocidad máxima. La regla dice además que este tráfico se cobra en línea por Gy.</span>'});st.fase='ccri';break;
+      case 'ccri':
+        emit({de:'pgw',a:'ocs',c:'gy',t:'Gy CCR-I  CC-Request-Type=1  Requested-Service-Unit',e:'<span class="big">Gy: el PGW pide una cuota</span><span>El PGW no sabe cuánto saldo hay: solo pide unidades para empezar.</span>'});st.fase='otorga';break;
+      case 'otorga':{
+        const libre=st.saldo-st.res;
+        if(libre<=0){emit({de:'ocs',a:'pgw',c:'gy w',t:'Gy CCA  Result-Code=4012 (CREDIT_LIMIT_REACHED)',e:'<span class="warn">Sin saldo</span><span>El OCS no tiene nada que entregar: contesta 4012 y el PGW aplica la acción final.</span>'});st.res=0;st.fase='agotado';break;}
+        const g=Math.min(q,libre);st.res=g;st.ultimas=(libre<=q);
+        emit({de:'ocs',a:'pgw',c:'gy',t:'Gy CCA  Result-Code=2001  Granted-Service-Unit='+f(g)+' MB  Validity-Time=3600'+(st.ultimas?'  Final-Unit-Indication{Final-Unit-Action='+FUA[+$('#d13a-fua').value]+'}':''),
+          e:st.ultimas?'<span class="warn">Las últimas '+f(g)+' MB</span><span>El saldo libre ('+f(libre)+' MB) no alcanza para una cuota completa de '+f(q)+' MB: el OCS entrega lo que queda y avisa con Final-Unit-Indication qué hacer cuando se gaste: '+FUA[+$('#d13a-fua').value]+'.</span>':'<span class="big">Cuota de '+f(g)+' MB reservada</span><span>El OCS aparta '+f(g)+' MB del saldo. No los descuenta todavía: los reserva hasta que el PGW diga cuánto usó.</span>'});
+        st.fase='navega';break;}
+      case 'navega':{
+        const g=st.res, s=seg(g);st.t+=s;
+        emit({de:'pgw',a:'pgw',c:'',t:'(el cliente navega '+f(s,1)+' s a '+vel()+' Mbps y gasta '+f(g)+' MB)',e:'<span>El cliente navega. A '+vel()+' Mbps, '+f(g)+' MB duran '+f(s,1)+' segundos. El PGW cuenta cada byte contra la cuota.</span>'});
+        st.fase=st.ultimas?'agotado':'ccru';break;}
+      case 'ccru':{
+        const g=st.res;
+        emit({de:'pgw',a:'ocs',c:'gy',t:'Gy CCR-U  CC-Request-Type=2  Used-Service-Unit='+f(g)+' MB  Requested-Service-Unit',e:'<span class="big">Gy: «gasté '+f(g)+' MB, dame más»</span><span>El PGW informa lo usado y pide una cuota nueva en el mismo mensaje.</span>'});
+        st.saldo-=g;st.usado+=g;st.res=0;st.fase='otorga';break;}
+      case 'agotado':{
+        const g=st.res;st.saldo-=g;st.usado+=g;st.res=0;
+        const a=+$('#d13a-fua').value;
+        if(a===0){
+          emit({de:'pgw',a:'ocs',c:'gy w',t:'Gy CCR-T  CC-Request-Type=3  Used-Service-Unit='+f(g)+' MB',e:'<span class="warn">Se acabó: TERMINATE</span><span>Gastadas las últimas unidades, el PGW cierra la sesión y lo informa con un CCR de terminación. El cliente queda sin datos hasta que recargue y vuelva a conectarse.</span>'});
+          st.fase='gxt';
+        }else{
+          emit({de:'pgw',a:'pcrf',c:'gx w',t:'Gx CCR-U  Event-Trigger=OUT_OF_CREDIT  Final-Unit-Action='+FUA[a],e:'<span class="warn">Se acabó: el PGW avisa al PCRF</span><span>Gastadas las últimas unidades, el PGW aplica la acción final y avisa por Gx con el disparador OUT_OF_CREDIT, para que el PCRF cambie la política de la sesión.</span>'});
+          st.fase='gxnueva';
+        }break;}
+      case 'gxt':
+        emit({de:'pgw',a:'pcrf',c:'gx',t:'Gx CCR-T  CC-Request-Type=3',e:'<span class="warn">Sesión cerrada</span><span>El PGW también cierra la sesión en el PCRF. Total consumido: '+f(st.usado)+' MB en '+f(st.t)+' s, con '+st.n+' mensajes Diameter.</span>'});
+        st.fin=true;paro();break;
+      case 'gxnueva':{
+        const a=+$('#d13a-fua').value;
+        emit({de:'pcrf',a:'pgw',c:'gx',t:'Gx CCA-U  Charging-Rule-Remove=prepago-datos  Charging-Rule-Install='+(a===1?'redirigir-recarga':'solo-recarga-y-mensajeria'),
+          e:'<span class="warn">Nueva política sin saldo</span><span>'+(a===1?'Todo lo que el cliente abra lo lleva al portal de recarga.':'El cliente solo llega al portal de recarga y a los destinos permitidos (por ejemplo, la mensajería del operador).')+' La sesión sigue abierta: no hace falta que el teléfono se reconecte. Consumido: '+f(st.usado)+' MB, con '+(st.n)+' mensajes.</span>'});
+        st.fase='espera';$('#d13a-rec').disabled=false;paro();break;}
+      case 'espera':
+        $('#d13a-out').innerHTML='<span>La sesión está restringida. Pulsa «Recargar 500 MB» para ver cómo el OCS la reactiva sin cortar.</span>';break;
+      case 'rar':
+        emit({de:'ocs',a:'pgw',c:'gy',t:'Gy RAR  Re-Auth-Request-Type=AUTHORIZE_ONLY',e:'<span class="big">El OCS habla primero</span><span>El cliente recargó. El OCS no espera a que el PGW pregunte: le manda un RAR por la misma conexión, «vuelve a pedirme cuota».</span>'});st.fase='raa';break;
+      case 'raa':
+        emit({de:'pgw',a:'ocs',c:'gy',t:'Gy RAA  Result-Code=2001',e:'<span>El PGW confirma el RAR y, enseguida, pide cuota.</span>'});st.fase='ccru2';break;
+      case 'ccru2':
+        emit({de:'pgw',a:'ocs',c:'gy',t:'Gy CCR-U  CC-Request-Type=2  Requested-Service-Unit',e:'<span class="big">Gy: pedido de cuota después de la recarga</span>'});st.ultimas=false;st.fase='otorga2';break;
+      case 'otorga2':{
+        const g=Math.min(q,st.saldo);st.res=g;st.ultimas=st.saldo<=q;
+        emit({de:'ocs',a:'pgw',c:'gy',t:'Gy CCA  Result-Code=2001  Granted-Service-Unit='+f(g)+' MB',e:'<span class="big">Cuota nueva</span><span>Hay saldo otra vez y el OCS entrega una cuota completa.</span>'});st.fase='gxvuelve';break;}
+      case 'gxvuelve':
+        emit({de:'pgw',a:'pcrf',c:'gx',t:'Gx CCR-U  Event-Trigger=REALLOCATION_OF_CREDIT',e:'<span>El PGW avisa al PCRF que volvió el crédito…</span>'});st.fase='gxok';break;
+      case 'gxok':
+        emit({de:'pcrf',a:'pgw',c:'gx',t:'Gx CCA-U  Charging-Rule-Install=prepago-datos',e:'<span class="ok">Navega otra vez</span><span>…y el PCRF reinstala la regla normal. Todo pasó con la sesión abierta: ni el teléfono ni el cliente tuvieron que reconectarse. Mensajes en total: '+st.n+'.</span>'});
+        st.fase='navega';break;
+    }
+    dibujar(st.m);
+  }
+  function dibujar(m){
+    const W=500, tot=Math.max(st.saldo,1);
+    let h='';
+    [['pgw','PGW (PCEF)','pregunta'],['pcrf','PCRF','políticas · Gx'],['ocs','OCS','saldo · Gy']].forEach(([k,n,s])=>{
+      const on=m&&(m.de===k||m.a===k);
+      h+='<rect x="'+(X[k]-75)+'" y="8" width="150" height="46" rx="9" class="d13a-box'+(on?' on':'')+'"/><text x="'+X[k]+'" y="28" text-anchor="middle" class="d13a-n">'+n+'</text><text x="'+X[k]+'" y="46" text-anchor="middle" class="d13a-s">'+s+'</text>';
+    });
+    if(m&&m.de!==m.a){
+      const x1=X[m.de],x2=X[m.a],dir=x2>x1?1:-1;
+      const cls='d13a-msg'+(m.c.indexOf('gx')>=0?' gx':'')+(m.c.indexOf('w')>=0?' w':'');
+      h+='<line x1="'+(x1+dir*20)+'" y1="78" x2="'+(x2-dir*24)+'" y2="78" class="'+cls+'"/><path d="M'+(x2-dir*24)+' 72 l'+(dir*14)+' 6 l'+(-dir*14)+' 6z" style="fill:'+(m.c.indexOf('w')>=0?'var(--warm)':m.c.indexOf('gx')>=0?'var(--c-tra)':'var(--c-apl)')+'"/>';
+      h+='<text x="'+((x1+x2)/2)+'" y="100" text-anchor="middle" class="d13a-mt">'+m.t.split('  ')[0]+'</text>';
+    }
+    // barra de saldo
+    const ini=st.saldo+st.usado, esc=W/Math.max(ini,1);
+    h+='<text x="50" y="128" class="d13a-s">saldo libre</text><text x="300" y="128" text-anchor="middle" class="d13a-s">reservado</text><text x="550" y="128" text-anchor="end" class="d13a-s">consumido</text>';
+    h+='<rect x="50" y="136" width="'+W+'" height="22" rx="4" class="d13a-bg"/>';
+    const libre=Math.max(st.saldo-st.res,0);
+    h+='<rect x="50" y="136" width="'+(libre*esc)+'" height="22" rx="4" class="d13a-sal"/>';
+    h+='<rect x="'+(50+libre*esc)+'" y="136" width="'+(st.res*esc)+'" height="22" class="d13a-res"/>';
+    h+='<rect x="'+(50+W-st.usado*esc)+'" y="136" width="'+(st.usado*esc)+'" height="22" class="d13a-con"/>';
+    h+='<text x="300" y="180" text-anchor="middle" class="d13a-mt">libre '+f(libre)+' MB · reservado '+f(st.res)+' MB · consumido '+f(st.usado)+' MB · '+reloj()+'</text>';
+    $('#d13a-svg').innerHTML=h;
+  }
+  function paro(){if(timer){clearInterval(timer);timer=null;}$('#d13a-run').setAttribute('aria-pressed','false');$('#d13a-run').textContent='Dejar correr';}
+  $('#d13a-sig').addEventListener('click',sig);
+  $('#d13a-run').addEventListener('click',()=>{if(timer){paro();return;}if(st.fin)nuevo();timer=setInterval(sig,900);$('#d13a-run').setAttribute('aria-pressed','true');$('#d13a-run').textContent='Pausa';});
+  $('#d13a-rec').addEventListener('click',()=>{st.saldo+=500;st.fase='rar';$('#d13a-rec').disabled=true;sig();});
+  $('#d13a-ini').addEventListener('click',nuevo);
+  ['#d13a-s','#d13a-q','#d13a-v'].forEach(s=>$(s).addEventListener('input',()=>{$('#d13a-sv').textContent=$('#d13a-s').value+' MB';$('#d13a-qv').textContent=$('#d13a-q').value+' MB';$('#d13a-vv').textContent=$('#d13a-v').value+' Mbps';if(s==='#d13a-s')nuevo();}));
+  $('#d13a-fua').addEventListener('change',()=>{if(st.fase==='ini'||st.fase==='gxa'||st.fase==='ccri')return;nuevo();});
+  nuevo();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const X=t=>60+t/120*560;
+  const f=(x,d)=>x.toLocaleString('es',{maximumFractionDigits:d||0});
+  function calc(){
+    const F=+$('#d13b-f').value, rate=+$('#d13b-r').value, T=+$('#d13b-t').value, N=+$('#d13b-n').value, Tw=+$('#d13b-w').value, modo=$('#d13b-modo').value, ss=+$('#d13b-ss').value;
+    $('#d13b-fv').textContent=F;$('#d13b-rv').textContent=rate;$('#d13b-tv').textContent=T+' s';$('#d13b-nv').textContent=N;$('#d13b-wv').textContent=Tw+' s';
+    const cae=modo!=='no';
+    // trabajo de la sesión
+    const evR=[[0,'Access-Request/Accept',2],[1,'Accounting Start/Response',2],[30,'Interim/Response',2],[60,'CoA-Request/ACK (puerto 3799, al revés)',2],[61,'Interim/Response',2],[90,'Interim/Response',2],[110,'Accounting Stop/Response',2]];
+    const evD=[[0,'CER/CEA',2],[0.5,'CCR-I/CCA',2],[30,'CCR-U/CCA',2],[60,'RAR/RAA (misma conexión)',2],[61,'CCR-U/CCA',2],[90,'CCR-U/CCA',2],[110,'CCR-T/CCA',2]];
+    // vigilancia diameter: DWR cada Tw sin tráfico
+    const dw=[];let last=0.5;evD.slice(1).forEach(e=>{let t=last+Tw;while(t<e[0]){dw.push(t);t+=Tw;}last=e[0];});
+    // detección
+    let dR=0, dR2=null, dD=0;
+    if(cae){
+      dR= ss? (ss+T) : T*(N+1);
+      if(!ss){const vuelta=F+dR+60; if(vuelta<120) dR2=vuelta;}
+      dD= modo==='tcp'?0.2: 2*Tw;
+    }
+    // svg
+    let h='';
+    [['RADIUS',70],['Diameter',190]].forEach(([n,y])=>{h+='<text x="8" y="'+(y-30)+'" class="d13b-t">'+n+'</text><line x1="60" y1="'+y+'" x2="620" y2="'+y+'" class="d13b-eje"/>';});
+    for(let t=0;t<=120;t+=20){h+='<text x="'+X(t)+'" y="250" text-anchor="middle" class="d13b-s">'+t+' s</text><line x1="'+X(t)+'" y1="40" x2="'+X(t)+'" y2="230" class="d13b-eje" style="stroke-dasharray:2 5;stroke-width:1"/>';}
+    if(cae){
+      h+='<rect x="'+X(F)+'" y="52" width="'+Math.max(X(F+dR)-X(F),2)+'" height="36" class="d13b-hueco"/>';
+      if(dR2!==null)h+='<rect x="'+X(dR2)+'" y="52" width="'+Math.max(Math.min(X(dR2+T*(N+1)),620)-X(dR2),2)+'" height="36" class="d13b-hueco"/>';
+      h+='<rect x="'+X(F)+'" y="172" width="'+Math.max(Math.min(X(F+dD),620)-X(F),2)+'" height="36" class="d13b-hueco"/>';
+      h+='<line x1="'+X(F)+'" y1="34" x2="'+X(F)+'" y2="230" class="d13b-falla"/><text x="'+(X(F)+(F>90?-4:4))+'" y="134" text-anchor="'+(F>90?'end':'start')+'" class="d13b-ft">cae el principal</text>';
+    }
+    const mark=(t,y,cls)=>'<circle cx="'+X(t)+'" cy="'+y+'" r="6" class="'+cls+'"/>';
+    evR.forEach(e=>{const sec=cae&&e[0]>=F;h+=mark(e[0],70,e[0]===60?'d13b-in':(sec?'d13b-m2':'d13b-m1'));});
+    evD.forEach(e=>{const sec=cae&&e[0]>=F;h+=mark(e[0],190,e[0]===60?'d13b-in':(sec?'d13b-m2':'d13b-m1'));});
+    if(ss)for(let t=ss;t<120;t+=ss)h+='<rect x="'+(X(t)-2)+'" y="92" width="4" height="10" class="d13b-wd"/>';
+    dw.forEach(t=>{h+='<rect x="'+(X(t)-2)+'" y="212" width="4" height="10" class="d13b-wd"/>';});
+    h+='<g class="d13b-s"><circle cx="70" cy="18" r="5" class="d13b-m1"/><text x="80" y="22">principal</text><circle cx="160" cy="18" r="5" class="d13b-m2"/><text x="170" y="22">respaldo</text><circle cx="250" cy="18" r="5" class="d13b-in"/><text x="260" y="22">el servidor habla primero</text><rect x="430" y="13" width="4" height="10" class="d13b-wd"/><text x="440" y="22">vigilancia</text></g>';
+    $('#d13b-svg').innerHTML=h;
+    // lecturas
+    const msgR=evR.reduce((a,e)=>a+e[2],0)+(ss?Math.floor(119/ss)*2:0);
+    const msgD=evD.reduce((a,e)=>a+e[2],0)+dw.length*2;
+    const espR=cae?rate*dR+(dR2!==null?rate*T*(N+1):0):0, espD=cae?rate*Math.min(dD,120-F):0;
+    $('#d13b-o1').innerHTML='<span class="big">RADIUS</span><span>'+msgR+' mensajes para la sesión'+(ss?' (incluye los Status-Server)':'')+', en UDP: ninguna conexión que mantener, pero el equipo tiene que escuchar el CoA en otro puerto.</span>'+
+      (cae?'<span class="'+(dR>8?'warn':'ok')+'">Se da cuenta a los '+f(dR,1)+' s de la caída'+(ss?', porque un Status-Server queda sin respuesta.':', cuando un pedido real agota '+(N+1)+' intentos de '+T+' s.')+'</span><span>Pedidos que esperan: unos '+f(espR)+', hasta '+f(dR,1)+' s cada uno.'+(dR2!==null?' A los 60 s vuelve a probar el principal con pedidos reales y otros '+f(rate*T*(N+1))+' esperan de nuevo (segundo hueco).':'')+'</span>':'');
+    $('#d13b-o2').innerHTML='<span class="big">Diameter</span><span>'+msgD+' mensajes, incluidos '+dw.length*2+' de vigilancia (DWR/DWA), sobre una conexión TCP o SCTP abierta todo el tiempo. El cambio de reglas viaja por la misma conexión.</span>'+
+      (cae?'<span class="'+(dD>8?'warn':'ok')+'">Se da cuenta a los '+f(dD,1)+' s'+(modo==='tcp'?': la conexión se cerró y el par lo sabe al instante.':': nadie contesta, pasa un Tw, manda un DWR y pasa otro Tw sin respuesta.')+'</span><span>Pedidos que esperan: unos '+f(espD)+'. Ninguno se pierde: los pendientes se reenvían al par de respaldo con la bandera T, y el otro lado sabe que pueden ser repetidos.'+(modo!=='tcp'&&Tw>10?' Prueba bajar Tw a 6 s, el mínimo que admite la norma.':'')+'</span>':'');
+  }
+  ['#d13b-f','#d13b-r','#d13b-t','#d13b-n','#d13b-w'].forEach(s=>$(s).addEventListener('input',calc));
+  ['#d13b-modo','#d13b-ss'].forEach(s=>$(s).addEventListener('change',calc));
+  calc();
+})();
+</script>
+</body>
+</html>

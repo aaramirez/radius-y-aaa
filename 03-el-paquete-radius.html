@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>El paquete RADIUS · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="el-paquete-radius">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 03 DE 16</span><h1>El paquete RADIUS: pedido, respuesta y atributos en bytes</h1><p class="lede">Cuando un invitado se conecta al Wi-Fi de la sede, el punto de acceso manda 156 bytes por UDP y recibe unos cien de vuelta. Este capítulo abre esos bytes: los cuatro mensajes de acceso, la cabecera de 20 bytes, los atributos uno tras otro, los reintentos de un protocolo sin conexión y cómo leer todo eso en Python y en Wireshark.</p></header>
+<section><div class="prose"><p>Martes, 10:40, en la recepción de la sede de Fibra Ejemplo. Un proveedor llega a una reunión y la recepcionista le entrega una tarjeta con un usuario y una contraseña: <code>invitado-0412</code>. El proveedor elige la red <code>FibraEjemplo-Invitados</code>, escribe los datos en la página que se abre y navega.</p><p>Graciela, que administra el Wi-Fi, tiene abierta en su pantalla una captura del tráfico entre el punto de acceso <code>AP-SEDE-07</code> y el servidor <code>aaa-1</code>. Lo que vio el proveedor como «escribí la contraseña y entré» son, en la captura, dos líneas: un paquete de 156 bytes que va del punto de acceso al servidor y uno de 110 que vuelve. En hexadecimal parecen ruido. Pero tienen una forma fija, y quien la conoce puede leer en ellos quién pidió entrar, desde qué equipo, por qué red, y qué le contestó el servidor.</p><p>Este capítulo enseña a leerlos. No hace falta memorizar números: hace falta entender la forma, que es siempre la misma. Con eso, cualquier servidor, cualquier biblioteca y cualquier captura se vuelven legibles.</p></div></section>
+<section><h2>La conversación mínima</h2><div class="prose"><p><b>RADIUS</b> (<i>Remote Authentication Dial-In User Service</i>, servicio de autenticación remota de usuarios por marcación) está definido en la <b><a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a></b>. La conversación de acceso tiene un pedido y tres respuestas posibles:</p><ul><li><b>Access-Request</b> (pedido de acceso): el NAS, el equipo que controla la puerta, le pregunta al servidor si deja pasar a alguien, y le cuenta lo que sabe: quién dice ser, con qué credencial, desde qué equipo y por qué puerta.</li><li><b>Access-Accept</b> (acceso aceptado): «sí, y estas son sus condiciones». Las condiciones (la red, el tiempo, los filtros) viajan en el mismo mensaje.</li><li><b>Access-Reject</b> (acceso rechazado): «no». Puede traer un texto con el motivo, pero el NAS no lo necesita para actuar.</li><li><b>Access-Challenge</b> (desafío): «todavía no sé; necesito otro dato». El NAS le pide ese dato al usuario y vuelve a preguntar. Es la base de <b>EAP</b> (<i>Extensible Authentication Protocol</i>, protocolo de autenticación extensible) y del segundo factor, y tiene su sección más abajo.</li></ul></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una ventanilla que atiende por formulario. Quien llega llena un formulario con casillas numeradas, le pone un número de trámite y lo deja en la ventanilla. La oficina de atrás lo estudia y devuelve otro formulario con el mismo número de trámite: un sello verde con las condiciones, un sello rojo, o una nota que dice «falta un dato, complete esta casilla y vuelva a presentar». Nadie habla: todo va por formularios con casillas, y cada casilla tiene su número.</p></div><div class="prose"><p>En la red, el formulario es el <b>paquete</b> (<i>packet</i>), las casillas son los <b>atributos</b> (<i>attributes</i>) y el número de trámite es el <b>identificador</b>. Fíjate en algo que la analogía deja claro: el servidor nunca habla primero. En la conversación de acceso, siempre pregunta el NAS y siempre responde el servidor. (Hay una excepción que se verá en el capítulo <a href="06-contar-y-cambiar.html">Contar y cambiar</a>: los mensajes con que el servidor le cambia algo al NAS en medio de una sesión.)</p></div><figure class="fig fig-flujo" id="03-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:740px" role="img" aria-label="Las cuatro respuestas posibles de RADIUS. El invitado escribe usuario y contraseña; el punto de acceso AP-SEDE-07 manda un Access-Request con identificador 42 a aaa-1. Tres finales: Access-Accept con la red de invitados y el tiempo, y el punto de acceso abre el paso; Access-Reject, y el invitado ve usuario o contraseña incorrectos; Access-Challenge con un State, el punto de acceso pide otro dato y manda un nuevo Access-Request con identificador 43 y el mismo State. Todo viaja por UDP al puerto 1812.">
+  <defs>
+    <marker id="a31-fl-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a31-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <rect x="40" y="14" width="170" height="54" rx="10" class="caja"/><text x="125" y="38" text-anchor="middle" class="t t-b">Equipo del invitado</text><text x="125" y="56" text-anchor="middle" class="t t-s t-m">teléfono o laptop</text>
+  <rect x="330" y="14" width="170" height="54" rx="10" class="c-tra"/><text x="415" y="38" text-anchor="middle" class="t t-b t-mono">AP-SEDE-07</text><text x="415" y="56" text-anchor="middle" class="t t-s">el NAS · pregunta</text>
+  <rect x="620" y="14" width="170" height="54" rx="10" class="c-apl"/><text x="705" y="38" text-anchor="middle" class="t t-b t-mono">aaa-1</text><text x="705" y="56" text-anchor="middle" class="t t-s">UDP 1812 · responde</text>
+  <line x1="125" y1="68" x2="125" y2="530" class="vida"/><line x1="415" y1="68" x2="415" y2="530" class="vida"/><line x1="705" y1="68" x2="705" y2="530" class="vida"/>
+
+  <line x1="125" y1="104" x2="413" y2="106" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#a31-fl-enl)"/><text x="137" y="96" class="t t-s">① usuario y contraseña</text>
+  <line x1="415" y1="146" x2="703" y2="148" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a31-fl-apl)"/><text x="427" y="138" class="t t-s">② <tspan class="t-b">Access-Request</tspan> · id 42</text>
+
+  
+  <rect x="20" y="176" width="800" height="96" rx="10" class="caja" style="stroke-dasharray:5 4;fill:none"/>
+  <text x="32" y="196" class="t t-xs t-b" style="fill:var(--good)">FINAL A</text>
+  <line x1="705" y1="210" x2="417" y2="212" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a31-fl-apl)"/><text x="440" y="202" class="t t-s">③a <tspan class="t-b">Access-Accept</tspan> · id 42 · red y tiempo</text>
+  <line x1="415" y1="250" x2="127" y2="252" class="ln s-enl" style="stroke-width:2" marker-end="url(#a31-fl-enl)"/><text x="150" y="242" class="t t-s">el paso se abre: navega</text>
+
+  <rect x="20" y="284" width="800" height="96" rx="10" class="caja" style="stroke-dasharray:5 4;fill:none"/>
+  <text x="32" y="304" class="t t-xs t-b" style="fill:var(--warm)">FINAL B</text>
+  <line x1="705" y1="318" x2="417" y2="320" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a31-fl-apl)"/><text x="440" y="310" class="t t-s">③b <tspan class="t-b">Access-Reject</tspan> · id 42</text>
+  <line x1="415" y1="358" x2="127" y2="360" class="ln s-enl" style="stroke-width:2" marker-end="url(#a31-fl-enl)"/><text x="150" y="350" class="t t-s">«usuario o contraseña incorrectos»</text>
+
+  <rect x="20" y="392" width="800" height="138" rx="10" class="caja" style="stroke-dasharray:5 4;fill:none"/>
+  <text x="32" y="412" class="t t-xs t-b k-tra">FINAL C</text>
+  <line x1="705" y1="426" x2="417" y2="428" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a31-fl-apl)"/><text x="440" y="418" class="t t-s">③c <tspan class="t-b">Access-Challenge</tspan> · id 42 · <tspan class="t-mono">State</tspan></text>
+  <line x1="415" y1="462" x2="127" y2="464" class="ln s-enl" style="stroke-width:2" marker-end="url(#a31-fl-enl)"/><text x="150" y="454" class="t t-s">«falta un dato»</text>
+  <line x1="415" y1="506" x2="703" y2="508" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a31-fl-apl)"/><text x="427" y="498" class="t t-s">④ <tspan class="t-b">Access-Request</tspan> · id 43 · mismo <tspan class="t-mono">State</tspan></text>
+
+  <text x="836" y="150" class="t t-xs t-b t-m">LA REGLA</text>
+  <text x="836" y="170" class="t t-s">pregunta siempre</text><text x="836" y="186" class="t t-s">el NAS; responde</text><text x="836" y="202" class="t t-s">el servidor, con el</text><text x="836" y="218" class="t t-s">mismo identificador</text>
+  <text x="836" y="430" class="t t-s">una ronda más:</text><text x="836" y="446" class="t t-s">pedido nuevo,</text><text x="836" y="462" class="t t-s">id nuevo</text>
+  <text x="480" y="552" text-anchor="middle" class="t t-s t-m">Los tres finales son alternativos: cada pedido recibe una sola respuesta.</text>
+</svg></div><figcaption><b>Las cuatro respuestas posibles.</b> Tres participantes: el equipo del invitado, el punto de acceso <code>AP-SEDE-07</code> (el NAS) y <code>aaa-1</code>; el tiempo corre hacia abajo. ① El invitado escribe usuario y contraseña. ② El punto de acceso manda un Access-Request con el identificador 42. Debajo, tres finales en carriles separados: ③a Access-Accept con la red de invitados y el tiempo, y el punto de acceso abre el paso; ③b Access-Reject, y el invitado ve «usuario o contraseña incorrectos»; ③c Access-Challenge con un <code>State</code>, el punto de acceso pide otro dato y ④ vuelve a preguntar con un Access-Request nuevo (identificador 43) que devuelve el mismo <code>State</code>. Todas las respuestas llevan el mismo identificador que su pedido, y todo viaja por UDP al puerto 1812 del servidor. A la derecha, la regla de la conversación.</figcaption></figure></section>
+<section><h2>La cabecera de 20 bytes</h2><div class="prose"><p>Todo paquete RADIUS, de cualquier tipo, empieza igual: veinte bytes con cuatro campos. Después vienen los atributos.</p><div class="tbl"><table><thead><tr><th>Bytes</th><th>Campo</th><th>Qué dice</th></tr></thead><tbody><tr><td>1</td><td><b>Código</b> (<i>Code</i>)</td><td>Qué clase de mensaje es</td></tr><tr><td>1</td><td><b>Identificador</b> (<i>Identifier</i>)</td><td>El número de trámite: empareja cada respuesta con su pedido</td></tr><tr><td>2</td><td><b>Largo</b> (<i>Length</i>)</td><td>Cuántos bytes mide el paquete entero, cabecera incluida</td></tr><tr><td>16</td><td><b>Autenticador</b> (<i>Authenticator</i>)</td><td>En el pedido, un número al azar; en la respuesta, una firma</td></tr></tbody></table></div><p><b>El código</b> es un número de 0 a 255. Los de la conversación de acceso y la contabilidad son pocos y conviene reconocerlos de vista:</p><div class="tbl"><table><thead><tr><th>Código</th><th>Mensaje</th><th>Norma</th></tr></thead><tbody><tr><td>1</td><td>Access-Request</td><td><a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a></td></tr><tr><td>2</td><td>Access-Accept</td><td><a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a></td></tr><tr><td>3</td><td>Access-Reject</td><td><a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a></td></tr><tr><td>4</td><td>Accounting-Request</td><td><a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a></td></tr><tr><td>5</td><td>Accounting-Response</td><td><a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a></td></tr><tr><td>11</td><td>Access-Challenge</td><td><a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a></td></tr><tr><td>12</td><td>Status-Server</td><td><a href="https://www.rfc-editor.org/rfc/rfc5997" target="_blank" rel="noopener">RFC 5997</a></td></tr><tr><td>40 a 45</td><td>Disconnect y CoA, con sus confirmaciones</td><td><a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a></td></tr></tbody></table></div><p><b>El identificador</b> es un solo byte: va de 0 a 255. El NAS elige uno distinto para cada pedido que tiene pendiente, y el servidor lo copia en la respuesta. Así el NAS sabe a qué pedido corresponde cada respuesta, aunque lleguen desordenadas. Que sea un solo byte tiene consecuencias, que se ven en la sección de UDP.</p><p><b>El largo</b> ocupa dos bytes y cuenta el paquete completo. La norma fija un mínimo de 20 (un paquete sin atributos, solo la cabecera) y un máximo de 4.096. Si llegan más bytes de los que dice el largo, los de más se ignoran; si llegan menos, el paquete se descarta.</p><p><b>El autenticador</b> son 16 bytes y cambian de sentido según la dirección:</p><ul><li>En el <b>Access-Request</b>, es un <b>número al azar</b> que el NAS inventa para cada pedido, y que no debería poder adivinarse. Se llama <b>autenticador de pedido</b> (<i>Request Authenticator</i>). Sirve para dos cosas: como ingrediente para ocultar la contraseña en <code>User-Password</code>, y como «desafío» que la respuesta tiene que tener en cuenta.</li><li>En la <b>respuesta</b>, es una <b>firma</b>: el servidor calcula el MD5 del paquete de respuesta, del autenticador del pedido y del <b>secreto compartido</b> (<i>shared secret</i>), una clave que solo conocen ese NAS y ese servidor. Se llama <b>autenticador de respuesta</b> (<i>Response Authenticator</i>). El NAS repite la cuenta y, si no coincide, descarta la respuesta: puede ser falsa o puede ser de otro pedido.</li></ul><p>La cuenta exacta de esa firma, sus debilidades y el ataque Blast-RADIUS de 2024, que la aprovecha, son el tema del capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a>. Aquí alcanza con la idea: <b>el pedido lleva un número al azar y la respuesta lleva una firma que depende de ese número y del secreto.</b></p></div><figure class="fig fig-esquema" id="03-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 400" style="min-width:740px" role="img" aria-label="La cabecera de un Access-Request byte por byte: 01 es el código Access-Request, 2a el identificador 42, 00 9c el largo de 156 bytes y 16 bytes de autenticador al azar. Debajo, la respuesta: 02 Access-Accept, el mismo identificador 2a, el largo 00 6e de 110 bytes y una firma. Una flecha une los dos autenticadores: la firma se calcula con el número al azar del pedido y el secreto compartido. Los atributos empiezan en el byte 21.">
+  <defs>
+    <marker id="a32-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  
+  <text x="40" y="30" class="t t-b">Access-Request (pedido)</text>
+  <g class="t t-s t-mono">
+    <rect x="40" y="42" width="36" height="40" class="c-tra"/><text x="58" y="67" text-anchor="middle">01</text>
+    <rect x="76" y="42" width="36" height="40" class="c-red"/><text x="94" y="67" text-anchor="middle">2a</text>
+    <rect x="112" y="42" width="72" height="40" class="c-enl"/><text x="148" y="67" text-anchor="middle">00 9c</text>
+    <rect x="184" y="42" width="576" height="40" class="caja"/><text x="472" y="67" text-anchor="middle">3f 8e 1c 07 a2 d9 4b 6e 5c 10 f7 a8 3b 2e 9d 41</text>
+    <rect x="760" y="42" width="160" height="40" class="caja" style="stroke-dasharray:4 3"/><text x="840" y="67" text-anchor="middle">atributos…</text>
+  </g>
+  <g class="t t-s">
+    <text x="58" y="100" text-anchor="middle" class="k-tra t-b">código</text><text x="58" y="114" text-anchor="middle" class="t-m">1 byte</text>
+    <text x="94" y="130" text-anchor="middle" class="k-red t-b">identificador</text><text x="94" y="144" text-anchor="middle" class="t-m">1 byte</text>
+    <text x="148" y="100" text-anchor="middle" class="k-enl t-b">largo</text><text x="148" y="114" text-anchor="middle" class="t-m">2 bytes = 156</text>
+    <text x="472" y="100" text-anchor="middle" class="t-b">autenticador de pedido · 16 bytes al azar</text>
+    <text x="840" y="100" text-anchor="middle" class="t-m">desde el byte 21</text>
+  </g>
+
+  <text x="40" y="200" class="t t-b">Access-Accept (respuesta)</text>
+  <g class="t t-s t-mono">
+    <rect x="40" y="212" width="36" height="40" class="c-tra"/><text x="58" y="237" text-anchor="middle">02</text>
+    <rect x="76" y="212" width="36" height="40" class="c-red"/><text x="94" y="237" text-anchor="middle">2a</text>
+    <rect x="112" y="212" width="72" height="40" class="c-enl"/><text x="148" y="237" text-anchor="middle">00 6e</text>
+    <rect x="184" y="212" width="576" height="40" class="c-apl"/><text x="472" y="237" text-anchor="middle">91 5e 43 a4 8e f5 de 88 22 e0 e7 fe ef 5a 0b bf</text>
+    <rect x="760" y="212" width="160" height="40" class="caja" style="stroke-dasharray:4 3"/><text x="840" y="237" text-anchor="middle">atributos…</text>
+  </g>
+  <g class="t t-s">
+    <text x="58" y="270" text-anchor="middle" class="t-m">Accept</text>
+    <text x="94" y="290" text-anchor="middle" class="t-m">el mismo</text>
+    <text x="148" y="270" text-anchor="middle" class="t-m">110 bytes</text>
+    <text x="472" y="270" text-anchor="middle" class="t-b k-apl">autenticador de respuesta · una firma</text>
+  </g>
+  <path d="M472 82 C 472 150, 472 150, 472 210" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a32-fl)"/>
+  <rect x="520" y="134" width="330" height="40" rx="8" class="caja"/>
+  <text x="532" y="152" class="t t-s">firma = MD5(respuesta + autenticador del pedido</text>
+  <text x="532" y="167" class="t t-s">+ secreto compartido) · detalle en el capítulo 5</text>
+  <line x1="94" y1="148" x2="94" y2="210" class="ln ln-d"/>
+  <text x="40" y="330" class="t t-s t-m">El identificador empareja: el punto de acceso puede tener varios pedidos pendientes y sabe a cuál responde cada paquete.</text>
+  <text x="40" y="350" class="t t-s t-m">El largo cuenta el paquete entero: mínimo 20 bytes (sin atributos), máximo 4.096.</text>
+  <text x="40" y="370" class="t t-s t-m">El autenticador del pedido debe ser impredecible: es el ingrediente al azar de la firma y de la contraseña ocultada.</text>
+</svg></div><figcaption><b>La cabecera de un Access-Request, byte por byte.</b> Una regla de 20 casillas, una por byte. La primera, <code>01</code>, es el código (Access-Request); la segunda, <code>2a</code>, el identificador (42); la tercera y la cuarta, <code>00 9c</code>, el largo (156 bytes); las dieciséis siguientes, <code>3f 8e 1c 07 …</code>, el autenticador al azar. Debajo, el mismo esquema para la respuesta: código <code>02</code> (Access-Accept), el mismo identificador <code>2a</code>, el largo <code>00 6e</code> (110 bytes) y, en lugar del número al azar, una firma. Una flecha une los dos autenticadores: la firma de la respuesta se calcula con el número al azar del pedido y el secreto compartido. A la derecha, los atributos, que empiezan en el byte 21.</figcaption></figure></section>
+<section><h2>Atributos: fichas de una carpeta</h2><div class="prose"><p>Después de la cabecera vienen los atributos, uno detrás de otro, hasta completar el largo del paquete. Cada uno tiene la misma forma, que se conoce como <b>TLV</b> (<i>Type-Length-Value</i>, tipo, largo y valor):</p><ul><li><b>Tipo</b> (<i>Type</i>), 1 byte: qué atributo es. <code>1</code> es <code>User-Name</code>, <code>4</code> es <code>NAS-IP-Address</code>, <code>80</code> es <code>Message-Authenticator</code>.</li><li><b>Largo</b> (<i>Length</i>), 1 byte: cuánto mide el atributo entero, <b>contando estos dos bytes</b>.</li><li><b>Valor</b> (<i>Value</i>): el contenido, de largo menos 2 bytes.</li></ul></div><div class="analogia"><b>Imagínalo así</b><p>Imagina una carpeta llena de fichas de cartulina. Cada ficha tiene arriba, a la izquierda, un número que dice de qué es (1: nombre; 4: oficina que la manda), al lado cuántos centímetros mide, y después el contenido. Para leer la carpeta no necesitas saber de antemano cuántas fichas hay ni en qué orden vienen: lees el número, lees el tamaño, lees el contenido y saltas a la siguiente. Si encuentras una ficha con un número que no conoces, igual sabes cuánto mide, y la puedes saltar sin perderte.</p></div><div class="prose"><p>Esa última frase es la clave de por qué RADIUS sobrevivió treinta años: <b>un equipo que no conoce un atributo puede saltarlo</b>, porque el largo le dice dónde empieza el siguiente. Así se pudieron agregar cientos de atributos nuevos sin cambiar el protocolo ni romper los equipos viejos. El capítulo <a href="04-autorizar-con-atributos.html">Autorizar con atributos</a> muestra el costo de esa tolerancia: un equipo que ignora en silencio un atributo importante.</p><p>Hay tres reglas más que conviene saber:</p><ul><li><b>El valor mide como mucho 253 bytes</b>, porque el largo es un solo byte (255 como máximo) y ya incluye los dos de tipo y largo.</li><li><b>El orden casi nunca importa.</b> Los atributos pueden venir en cualquier orden, salvo los que se repiten con un sentido de secuencia (varios <code>Reply-Message</code> forman un solo texto) y unos pocos casos especiales.</li><li><b>Un atributo puede repetirse</b>, si su definición lo permite. Uno que debe aparecer una sola vez y aparece dos es un error.</li></ul><p>El número de tipo es un byte: hay 255 tipos posibles, y a comienzos de la década de 2010 ya quedaban pocos libres. Cómo se resolvió (atributos extendidos y atributos de fabricante) está en el capítulo <a href="04-autorizar-con-atributos.html">Autorizar con atributos</a>.</p></div><figure class="fig fig-esquema" id="03-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 420" style="min-width:740px" role="img" aria-label="Un atributo es tipo, largo y valor. Tres fichas del pedido del invitado: 01 0f y las letras de invitado-0412, 13 bytes de valor más 2; 04 06 y 0a 0a 3c 11, la dirección 10.10.60.17; 3d 06 y 00 00 00 13, el número 19, Wi-Fi IEEE 802.11. Debajo, cómo se recorre la lista: se salta de ficha en ficha usando solo el largo, y una ficha de tipo desconocido se salta igual. El largo es un byte, así que el valor mide como mucho 253.">
+  <defs>
+    <marker id="a33-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  
+  <g>
+    <rect x="30" y="30" width="44" height="44" class="c-apl"/><text x="52" y="57" text-anchor="middle" class="t t-b t-mono">01</text>
+    <rect x="74" y="30" width="44" height="44" class="c-red"/><text x="96" y="57" text-anchor="middle" class="t t-b t-mono">0f</text>
+    <rect x="118" y="30" width="250" height="44" class="caja"/><text x="243" y="57" text-anchor="middle" class="t t-mono">i n v i t a d o - 0 4 1 2</text>
+    <text x="52" y="92" text-anchor="middle" class="t t-s k-apl t-b">tipo 1</text><text x="96" y="92" text-anchor="middle" class="t t-s k-red t-b">15</text>
+    <text x="243" y="92" text-anchor="middle" class="t t-s">User-Name · 13 letras + 2 = 15</text>
+  </g>
+  
+  <g>
+    <rect x="400" y="30" width="44" height="44" class="c-apl"/><text x="422" y="57" text-anchor="middle" class="t t-b t-mono">04</text>
+    <rect x="444" y="30" width="44" height="44" class="c-red"/><text x="466" y="57" text-anchor="middle" class="t t-b t-mono">06</text>
+    <rect x="488" y="30" width="150" height="44" class="caja"/><text x="563" y="57" text-anchor="middle" class="t t-mono">0a 0a 3c 11</text>
+    <text x="422" y="92" text-anchor="middle" class="t t-s k-apl t-b">tipo 4</text><text x="466" y="92" text-anchor="middle" class="t t-s k-red t-b">6</text>
+    <text x="563" y="92" text-anchor="middle" class="t t-s">NAS-IP · 10.10.60.17</text>
+  </g>
+  
+  <g>
+    <rect x="670" y="30" width="44" height="44" class="c-apl"/><text x="692" y="57" text-anchor="middle" class="t t-b t-mono">3d</text>
+    <rect x="714" y="30" width="44" height="44" class="c-red"/><text x="736" y="57" text-anchor="middle" class="t t-b t-mono">06</text>
+    <rect x="758" y="30" width="170" height="44" class="caja"/><text x="843" y="57" text-anchor="middle" class="t t-mono">00 00 00 13</text>
+    <text x="692" y="92" text-anchor="middle" class="t t-s k-apl t-b">tipo 61</text><text x="736" y="92" text-anchor="middle" class="t t-s k-red t-b">6</text>
+    <text x="843" y="92" text-anchor="middle" class="t t-s">NAS-Port-Type · 19 = Wi-Fi</text>
+  </g>
+
+  
+  <text x="30" y="126" class="t t-xs t-b t-m">CÓMO SE RECORRE LA LISTA: SOLO CON EL LARGO</text>
+  <g>
+    <rect x="30" y="170" width="150" height="50" rx="8" class="caja"/><text x="105" y="200" text-anchor="middle" class="t t-s">User-Name (15)</text>
+    <rect x="220" y="170" width="110" height="50" rx="8" class="caja"/><text x="275" y="200" text-anchor="middle" class="t t-s">NAS-IP (6)</text>
+    <rect x="370" y="170" width="170" height="50" rx="8" class="caja apagado" style="stroke-dasharray:4 3"/><text x="455" y="192" text-anchor="middle" class="t t-s t-m">tipo 241 (?)</text><text x="455" y="208" text-anchor="middle" class="t t-s t-m">desconocido · largo 9</text>
+    <rect x="580" y="170" width="150" height="50" rx="8" class="caja"/><text x="655" y="200" text-anchor="middle" class="t t-s">NAS-Port-Type (6)</text>
+    <rect x="770" y="170" width="160" height="50" rx="8" class="caja" style="stroke-dasharray:4 3"/><text x="850" y="200" text-anchor="middle" class="t t-s t-m">… hasta el largo total</text>
+    <path d="M105 170 C 140 140, 240 140, 270 168" class="ln" style="stroke-width:1.6" marker-end="url(#a33-fl)"/>
+    <path d="M275 170 C 320 140, 410 140, 450 168" class="ln" style="stroke-width:1.6" marker-end="url(#a33-fl)"/>
+    <path d="M455 170 C 510 140, 610 140, 650 168" class="ln" style="stroke-width:1.6" marker-end="url(#a33-fl)"/>
+    <path d="M655 170 C 700 140, 800 140, 845 168" class="ln" style="stroke-width:1.6" marker-end="url(#a33-fl)"/>
+    <text x="455" y="244" text-anchor="middle" class="t t-s">no sabe qué es, pero sabe cuánto mide: lo salta</text>
+  </g>
+
+  <rect x="30" y="290" width="900" height="110" rx="10" class="caja"/>
+  <text x="46" y="316" class="t t-b">Los límites del formato</text>
+  <text x="46" y="340" class="t t-s">· el tipo es un byte: 255 atributos posibles en el espacio clásico (los extendidos del capítulo 4 agregan más)</text>
+  <text x="46" y="360" class="t t-s">· el largo es un byte y cuenta tipo y largo: el valor mide como mucho 255 − 2 = 253 bytes</text>
+  <text x="46" y="380" class="t t-s">· el orden casi nunca importa, y algunos atributos pueden repetirse (varios Reply-Message forman un texto)</text>
+</svg></div><figcaption><b>Un atributo es tipo, largo y valor.</b> Arriba, tres atributos del pedido del invitado dibujados como fichas: <code>01 0f</code> y las letras de <code>invitado-0412</code> (13 bytes de valor + 2 = 15); <code>04 06</code> y <code>0a 0a 3c 11</code>, que es la dirección <code>10.10.60.17</code>; <code>3d 06</code> y <code>00 00 00 13</code>, que es el número 19, «Wi-Fi IEEE 802.11». Debajo, cómo se recorre la lista: una flecha salta de ficha en ficha usando solo el largo, y una ficha con un tipo desconocido (gris) se salta igual. Abajo, los límites: el largo es un byte, así que un valor mide como mucho 253.</figcaption></figure><div class="prose"><p>Ahora abre el paquete del invitado, byte por byte.</p></div><div class="lab" id="03-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Descifra el paquete</h3></div><p class="hint">Llega el Access-Request del invitado en hexadecimal, tal como lo vio Graciela en la captura. Pasa el cursor (o el dedo, o el teclado) por cada byte y mira a qué campo de la cabecera o a qué atributo pertenece, qué parte del atributo es (tipo, largo o valor) y qué significa. Cambia a la respuesta del servidor y busca la VLAN y el tiempo de sesión.</p><style>
+[id="03-lab-1"] .a3a-grid{display:grid;grid-template-columns:44px repeat(16,minmax(0,1fr));gap:2px;font:600 .8rem var(--f-mono);min-width:520px}
+[id="03-lab-1"] .a3a-off{color:var(--muted);font-weight:500;align-self:center}
+[id="03-lab-1"] .a3a-b{border:0;border-radius:4px;padding:5px 0;text-align:center;cursor:pointer;font:inherit;color:var(--ink);background:var(--paper)}
+[id="03-lab-1"] .a3a-b.cab{background:var(--c-tra-s)}
+[id="03-lab-1"] .a3a-b.t{background:var(--c-apl-s)}
+[id="03-lab-1"] .a3a-b.l{background:var(--c-red-s)}
+[id="03-lab-1"] .a3a-b.v{background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
+[id="03-lab-1"] .a3a-b.vsa{background:var(--c-enl-s)}
+[id="03-lab-1"] .a3a-b.grupo{outline:2px solid var(--accent);outline-offset:-1px}
+[id="03-lab-1"] .a3a-b.sel{background:var(--accent);color:var(--card)}
+[id="03-lab-1"] .a3a-b:focus-visible{outline:3px solid var(--warm);outline-offset:0}
+[id="03-lab-1"] .a3a-ley{display:flex;flex-wrap:wrap;gap:10px;font:500 .8rem var(--f-display);color:var(--muted)}
+[id="03-lab-1"] .a3a-ley i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px}
+[id="03-lab-1"] .a3a-campos{display:flex;flex-wrap:wrap;gap:5px}
+[id="03-lab-1"] .a3a-campos button{font:600 .76rem var(--f-mono);padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+[id="03-lab-1"] .a3a-campos button[aria-pressed="true"]{background:var(--accent);color:var(--card);border-color:var(--accent)}
+</style>
+<div class="btns" role="group" aria-label="Qué paquete mirar">
+  <button type="button" data-p="req" aria-pressed="true">Access-Request del invitado (156 bytes)</button>
+  <button type="button" data-p="acc" aria-pressed="false">Access-Accept de aaa-1 (110 bytes)</button>
+</div>
+<div class="a3a-ley" aria-hidden="true"><span><i style="background:var(--c-tra-s)"></i>cabecera</span><span><i style="background:var(--c-apl-s)"></i>tipo</span><span><i style="background:var(--c-red-s)"></i>largo</span><span><i style="background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)"></i>valor</span><span><i style="background:var(--c-enl-s)"></i>fabricante (atributo 26)</span></div>
+<div class="lab-desliza" style="overflow-x:auto"><div class="a3a-grid" id="a3a-grid" role="group" aria-label="Bytes del paquete en hexadecimal; cada byte es un botón"></div></div>
+<div class="readout texto" id="a3a-out" aria-live="polite"></div>
+<p class="hint" style="margin-bottom:4px">Ir a un campo:</p>
+<div class="a3a-campos" id="a3a-campos"></div>
+<p class="hint">Los paquetes son de laboratorio, armados con el código del curso y el secreto <code>lab-secreto-ap-sede</code>. Con las flechas del teclado te mueves byte por byte.</p></div></section>
+<section><h2>Por qué UDP: puertos, reintentos y duplicados</h2><div class="prose"><p>RADIUS viaja sobre <b>UDP</b> (<i>User Datagram Protocol</i>, protocolo de datagramas de usuario): el NAS arma el paquete y lo manda, sin abrir antes una conexión, sin saludo previo y sin confirmación de que llegó. Si el paquete se pierde, UDP no hace nada.</p><p>La RFC explica por qué se eligió así, y sus razones eran buenas para la época. Un servidor que atiende a cientos de NAS no quiere mantener una conexión abierta con cada uno. Los pedidos son chicos y caben en un solo paquete. Y si el servidor principal no contesta, el NAS quiere pasar rápido al de respaldo, en lugar de esperar a que una conexión se rinda. Con UDP, <b>la responsabilidad de reintentar es del NAS</b>, y el servidor puede olvidar cada pedido apenas lo contesta.</p><h3>Los puertos</h3><p>El servidor escucha en dos puertos UDP asignados por la <b>IANA</b> (<i>Internet Assigned Numbers Authority</i>, autoridad de números asignados de Internet): el <b>1812</b> para la autenticación y el <b>1813</b> para la contabilidad. Los primeros servidores usaban el 1645 y el 1646, que chocaban con otros servicios registrados; la RFC dice que el oficial es el 1812, pero todavía hay equipos configurados con los viejos, y muchos servidores escuchan en los cuatro por si acaso. Un NAS que pregunta al 1645 a un servidor que solo escucha en el 1812 no recibe respuesta, y el síntoma es el mismo que el de un servidor caído.</p><h3>Reintentos</h3><p>Como UDP no avisa si el paquete llegó, el NAS espera un tiempo y, si no hay respuesta, <b>retransmite</b> (<i>retransmits</i>): manda el mismo pedido otra vez. Muchos equipos esperan entre 2 y 5 segundos y repiten dos o tres veces antes de declarar al servidor caído y probar con el de respaldo. En Fibra Ejemplo, <code>AP-SEDE-07</code> pregunta primero a <code>aaa-1</code> y después a <code>aaa-2</code>.</p><p>Una retransmisión lleva <b>el mismo identificador y el mismo autenticador</b> que el original: es exactamente el mismo pedido. Si el NAS cambiara el autenticador, el servidor lo vería como un pedido nuevo.</p><h3>Duplicados</h3><p>Aquí aparece el problema sutil. Una retransmisión puede llegar al servidor por dos motivos distintos: porque se perdió el pedido (y el servidor nunca lo vio) o porque se perdió <b>la respuesta</b> (y el servidor ya lo vio, decidió y contestó). En el segundo caso, el servidor recibe un <b>duplicado</b> (<i>duplicate</i>).</p><p>La <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> dice cómo reconocerlo: mismo origen (dirección IP y puerto UDP del NAS) y mismo identificador, dentro de un plazo corto. La <b><a href="https://www.rfc-editor.org/rfc/rfc5080" target="_blank" rel="noopener">RFC 5080</a></b>, que reúne correcciones de una década de uso, agrega el autenticador a la comparación y una recomendación: ante un duplicado, <b>devolver la misma respuesta</b>, guardada, sin volver a decidir. Si el servidor volviera a decidir, y en el medio cambió algo (una contraseña, un grupo), el mismo pedido tendría dos respuestas distintas.</p></div><figure class="fig fig-flujo" id="03-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:740px" role="img" aria-label="Una respuesta perdida y su retransmisión. Uno: AP-SEDE-07 manda el Access-Request con identificador 42. Dos: aaa-1 decide, guarda la respuesta en su caché y contesta Access-Accept, pero la respuesta se pierde. Tres: a los 3 segundos el punto de acceso retransmite el mismo pedido, con el mismo identificador y el mismo autenticador. Cuatro: aaa-1 lo reconoce por el origen, el identificador y el autenticador. Cinco: devuelve los mismos bytes desde la caché, sin volver a consultar el directorio. El invitado esperó 3 segundos de más.">
+  <defs>
+    <marker id="a34-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a34-fl-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+  </defs>
+  <rect x="80" y="14" width="180" height="54" rx="10" class="c-tra"/><text x="170" y="38" text-anchor="middle" class="t t-b t-mono">AP-SEDE-07</text><text x="170" y="56" text-anchor="middle" class="t t-s">reintenta</text>
+  <rect x="520" y="14" width="180" height="54" rx="10" class="c-apl"/><text x="610" y="38" text-anchor="middle" class="t t-b t-mono">aaa-1</text><text x="610" y="56" text-anchor="middle" class="t t-s">reconoce duplicados</text>
+  <line x1="170" y1="68" x2="170" y2="430" class="vida"/><line x1="610" y1="68" x2="610" y2="430" class="vida"/>
+  <rect x="720" y="120" width="210" height="64" rx="8" class="caja"/>
+  <text x="732" y="140" class="t t-xs t-b t-m">CACHÉ DE RESPUESTAS</text>
+  <text x="732" y="160" class="t t-s t-mono">origen + id 42 +</text><text x="732" y="176" class="t t-s t-mono">autenticador → Accept</text>
+
+  <text x="20" y="110" class="t t-s t-mono t-m">0,00 s</text>
+  <line x1="170" y1="106" x2="606" y2="110" class="ln s-tra" style="stroke-width:2.4" marker-end="url(#a34-fl-tra)"/><text x="182" y="98" class="t t-s">① Access-Request · id 42 · autenticador 3f8e…</text>
+  <line x1="610" y1="160" x2="390" y2="164" class="ln s-apl" style="stroke-width:2.4"/>
+  <path d="M378 152l20 20M398 152l-20 20" style="stroke:var(--warm);stroke-width:3"/>
+  <text x="430" y="152" class="t t-s">② Access-Accept</text><text x="300" y="196" class="t t-s" style="fill:var(--warm)">se pierde en el camino</text>
+  <line x1="612" y1="152" x2="718" y2="152" class="ln ln-d"/>
+
+  <rect x="40" y="226" width="250" height="34" rx="6" class="caja"/><text x="52" y="248" class="t t-s">espera 3 s sin respuesta…</text>
+  <text x="20" y="296" class="t t-s t-mono t-m">3,00 s</text>
+  <line x1="170" y1="292" x2="606" y2="296" class="ln s-tra" style="stroke-width:2.4" marker-end="url(#a34-fl-tra)"/><text x="182" y="284" class="t t-s">③ el mismo pedido: id 42 · autenticador 3f8e…</text>
+  <rect x="620" y="306" width="300" height="48" rx="8" class="caja"/>
+  <text x="632" y="326" class="t t-s">④ mismo origen, id y autenticador:</text><text x="632" y="342" class="t t-s">duplicado. No vuelve a decidir.</text>
+  <line x1="610" y1="380" x2="174" y2="384" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a34-fl-apl)"/><text x="230" y="372" class="t t-s">⑤ los mismos bytes del Access-Accept, desde la caché</text>
+  <text x="20" y="388" class="t t-s t-mono t-m">3,02 s</text>
+  <text x="480" y="454" text-anchor="middle" class="t t-s t-m">Si el servidor volviera a decidir y algo hubiera cambiado, el mismo pedido tendría dos respuestas distintas (RFC 5080).</text>
+</svg></div><figcaption><b>Una respuesta perdida y su retransmisión.</b> Dos participantes: <code>AP-SEDE-07</code> y <code>aaa-1</code>, este con una pequeña caché de respuestas recientes; el tiempo corre hacia abajo. ① El punto de acceso manda el Access-Request con identificador 42 y su autenticador. ② <code>aaa-1</code> decide, guarda la respuesta en la caché y contesta Access-Accept, pero la respuesta se pierde (una cruz en la flecha). ③ Pasan 3 segundos sin respuesta y el punto de acceso retransmite el mismo pedido: mismo identificador y mismo autenticador. ④ <code>aaa-1</code> lo reconoce por el origen, el identificador y el autenticador, y ⑤ devuelve los mismos bytes desde la caché, sin volver a consultar el directorio. A la izquierda, el reloj del punto de acceso: el invitado esperó 3 segundos de más.</figcaption></figure><div class="prose"><h3>El identificador de 256 valores</h3><p>Un byte de identificador quiere decir que un NAS puede tener, como mucho, <b>256 pedidos pendientes a la vez</b> desde un mismo puerto de origen hacia un mismo servidor. Para un punto de acceso de la sede, que autentica a unas decenas de personas por minuto, sobra. Para un equipo grande que autentica miles de sesiones por segundo después de un corte de luz, no alcanza: ese equipo abre varios puertos de origen y reparte los pedidos entre ellos, y cada puerto tiene sus propios 256 identificadores. Un NAS que reutiliza un identificador antes de recibir la respuesta del pedido anterior confunde al servidor, que puede tomar el pedido nuevo por un duplicado del viejo.</p></div><div class="lab" id="03-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Pierde un paquete</h3></div><p class="hint">Mueve la pérdida de la red, el tiempo de espera del punto de acceso y el número de reintentos. Mira un pedido de ejemplo intento por intento: cuáles se pierden a la ida, cuáles a la vuelta, y cómo el servidor reconoce los duplicados por el identificador. Después mira mil pedidos: cuántos fallan, cuánto esperan los usuarios y cuántos duplicados recibe el servidor. Al final, sube los pedidos pendientes a la vez y mira cuántos puertos de origen necesita el NAS.</p><style>
+[id="03-lab-2"] svg{min-width:540px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="03-lab-2"] svg .a3b-p{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="03-lab-2"] svg .a3b-p.s{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="03-lab-2"] svg .a3b-t{fill:var(--ink);font-size:13px;font-weight:700}
+[id="03-lab-2"] svg .a3b-s{fill:var(--muted);font-size:11.5px}
+[id="03-lab-2"] svg .a3b-vida{stroke:var(--line);stroke-width:1.4;stroke-dasharray:3 5}
+[id="03-lab-2"] svg .a3b-ida{stroke:var(--c-tra);stroke-width:2.2;fill:none}
+[id="03-lab-2"] svg .a3b-vu{stroke:var(--c-apl);stroke-width:2.2;fill:none}
+[id="03-lab-2"] svg .a3b-x{stroke:var(--warm);stroke-width:3}
+[id="03-lab-2"] svg .a3b-dup{fill:var(--warm);font-size:11.5px;font-weight:700}
+[id="03-lab-2"] svg .a3b-ok{fill:var(--good);font-size:12px;font-weight:700}
+[id="03-lab-2"] svg .a3b-no{fill:var(--warm);font-size:12px;font-weight:700}
+</style>
+<div class="ctls">
+  <label class="ctl">Pérdida en la red <output id="a3b-pv">10 %</output><input type="range" id="a3b-p" min="0" max="60" step="5" value="10" aria-label="Porcentaje de paquetes que se pierden en cada sentido"></label>
+  <label class="ctl">Espera antes de repetir <output id="a3b-ev">3 s</output><input type="range" id="a3b-e" min="1" max="10" step="1" value="3" aria-label="Segundos que espera el punto de acceso antes de retransmitir"></label>
+  <label class="ctl">Intentos en total <output id="a3b-iv">3</output><input type="range" id="a3b-i" min="1" max="6" step="1" value="3" aria-label="Número de intentos antes de rendirse"></label>
+  <label class="ctl">Pedidos pendientes a la vez <output id="a3b-nv">40</output><input type="range" id="a3b-n" min="0" max="7" step="1" value="1" aria-label="Pedidos sin respuesta al mismo tiempo en el punto de acceso"></label>
+</div>
+<div class="btns"><button type="button" id="a3b-otro" class="primary">Otro pedido de ejemplo</button></div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a3b-svg" viewBox="0 0 680 330" role="img" aria-label="Línea de tiempo de un pedido: cada intento del punto de acceso, si se perdió a la ida o a la vuelta, y los duplicados que recibe el servidor"></svg></div>
+<div class="readout texto" id="a3b-out" aria-live="polite"></div>
+<p class="hint">Simulación con una ida y vuelta de 20 ms y pérdidas independientes en cada sentido. Los mil pedidos usan siempre la misma semilla, para que puedas comparar al mover un control.</p></div></section>
+<section><h2>Los atributos de todo pedido</h2><div class="prose"><p>Cada puerta de Fibra Ejemplo pregunta cosas distintas, pero hay un puñado de atributos que aparece en casi todos los Access-Request. La norma exige pocos: <b>al menos uno</b> entre <code>NAS-IP-Address</code> y <code>NAS-Identifier</code>, y <b>exactamente una</b> credencial (<code>User-Password</code>, <code>CHAP-Password</code>, un <code>State</code> de una ronda anterior o, como se verá con EAP, un <code>EAP-Message</code>). Recomienda <code>User-Name</code> y algo que diga el puerto. El resto son pistas para el servidor, que puede usarlas o no.</p><div class="tbl"><table><thead><tr><th>Atributo</th><th>Tipo</th><th>Qué dice</th><th>En el pedido del invitado</th></tr></thead><tbody><tr><td><code>User-Name</code></td><td>1</td><td>Quién dice ser</td><td><code>invitado-0412</code></td></tr><tr><td><code>NAS-IP-Address</code></td><td>4</td><td>La dirección IP del NAS que pregunta</td><td><code>10.10.60.17</code></td></tr><tr><td><code>NAS-Identifier</code></td><td>32</td><td>El nombre del NAS, como texto</td><td><code>AP-SEDE-07</code></td></tr><tr><td><code>NAS-Port-Type</code></td><td>61</td><td>Qué clase de puerta es: Wi-Fi (19), Ethernet (15), virtual (5) para la VPN…</td><td><code>19</code>, Wireless - IEEE 802.11</td></tr><tr><td><code>Called-Station-Id</code></td><td>30</td><td>A qué se llamó: en Wi-Fi, la dirección física del punto de acceso y el nombre de la red</td><td><code>00-00-5E-00-53-17:FibraEjemplo-Invitados</code></td></tr><tr><td><code>Calling-Station-Id</code></td><td>31</td><td>Quién llamó: en Wi-Fi y en el switch, la dirección física del equipo del usuario</td><td><code>00-00-5E-00-53-4B</code></td></tr></tbody></table></div><p>Los dos últimos tienen nombres que vienen del teléfono, como todo en RADIUS: <i>called</i> es el número al que se llamó y <i>calling</i> el número que llamó. En la época de los módems eran literalmente números de teléfono. Hoy, la <b><a href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580</a></b>, que describe cómo se usa RADIUS con 802.1X, fija el formato para redes locales: la dirección <b>MAC</b> (<i>Media Access Control</i>, control de acceso al medio) en mayúsculas, con guiones, y en Wi-Fi, el nombre de la red después de dos puntos.</p><p>Con esos seis atributos, el servidor ya puede responder preguntas útiles. ¿El pedido viene del Wi-Fi o de la VPN? Lo dice <code>NAS-Port-Type</code>. ¿Por qué red entró? Lo dice el final de <code>Called-Station-Id</code>, y por eso el servidor puede rechazar a un invitado que intenta entrar por <code>FibraEjemplo-Sede</code>. ¿Desde qué equipo? <code>Calling-Station-Id</code> sirve para el registro y para buscar un equipo perdido, aunque, como se verá, una dirección MAC se puede copiar y no prueba nada.</p><p>La misma lista cambia de contenido según la puerta. En la VPN de los técnicos, <code>NAS-Port-Type</code> es «virtual» y <code>Calling-Station-Id</code> suele ser la dirección IP pública desde la que se conectó Jorge. En el puerto de un switch, <code>NAS-Port-Type</code> es Ethernet y el puerto físico viaja en <code>NAS-Port</code> o <code>NAS-Port-Id</code>. Y en la banda ancha, el BNG llena casi los mismos atributos con datos de la línea del cliente: el capítulo «RADIUS a fondo» de <a href="https://aaramirez.github.io/bng/05-radius.html" target="_blank" rel="noopener">BNG</a> muestra el pedido de una casa de Las Acacias.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira los bytes de tus propios pedidos</h3></div><p>Vas a levantar el servidor RADIUS del proyecto del curso, <code>aaa-1</code> en tu computadora, y mandarle pedidos como si fueras distintas puertas de la sede, con la opción que muestra cada paquete en hexadecimal. Necesitas el proyecto descargado e instalado según su README. En una terminal, dentro de la carpeta del proyecto y con el entorno activado:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m radius.servidor --detalle</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En otra terminal, en la misma carpeta y con el entorno activado:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m radius.radclient auth graciela graciela-lab-2026 --hex</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth graciela graciela-lab-2026 --nas AP-SEDE-07 --ssid FibraEjemplo-Sede --mac 00-00-5E-00-53-4B --hex</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth jorge jorge-lab-2026 --nas VPN-1 --codigo 000000 --hex</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En el primer pedido, encuentra en el volcado hexadecimal el código (<code>01</code>), el identificador, el largo y el comienzo de los atributos en el byte 21 (la fila <code>0010</code>, quinta columna).</span></li><li><span>En el segundo, busca <code>NAS-Port-Type</code>, <code>Called-Station-Id</code> y <code>Calling-Station-Id</code>, y compara el largo del paquete con el del primero.</span></li><li><span>En el tercero, mira qué cambia en los atributos cuando la puerta es la VPN, y cuántas idas y vueltas hay hasta el resultado. La solución completa del capítulo, que arma el mismo pedido con <code>struct</code> y con <code>pyrad</code>, se corre con <code>python -m cap03.solucion</code>.</span></li></ol><p><b>Qué observar:</b> el primer pedido es el más corto, porque no dice por qué puerta llega. El segundo suma la clase de puerta (19, Wi-Fi), el punto de acceso con el nombre de la red y la dirección física de la laptop: el servidor contesta lo mismo, con la VLAN 130 del grupo de Graciela (TI), pero ahora podría decidir según la red. En el tercero, la puerta es «virtual» (5) y la conversación tiene dos rondas: la contraseña es correcta, así que el servidor no rechaza ni acepta sino que manda un Access-Challenge con un <code>State</code> y el texto «Escribe el código de 6 dígitos…»; <code>radclient</code> manda entonces un Access-Request nuevo, con otro identificador, el código y el mismo <code>State</code>, y como <code>000000</code> no es el código de Jorge, llega el Access-Reject con el motivo. Cada respuesta repite el identificador de su pedido.</p></div></section>
+<section><h2>Access-Challenge: cuando el servidor necesita una ronda más</h2><div class="prose"><p>A veces el servidor no puede decidir con lo que trae el pedido. La contraseña de Jorge es correcta, pero la VPN exige además un código del teléfono. Para eso existe el <b>Access-Challenge</b> (código 11).</p><p>El servidor lo manda con dos atributos importantes:</p><ul><li><b><code>State</code></b> (tipo 24): un valor opaco que el servidor inventa para recordar en qué punto quedó la conversación. El NAS no lo entiende ni lo modifica: lo guarda y lo devuelve tal cual en el pedido siguiente.</li><li><b><code>Reply-Message</code></b> (tipo 18): un texto para mostrarle al usuario, como «Escriba el código de su aplicación».</li></ul><p>El NAS le pide el dato al usuario y manda un Access-Request <b>nuevo</b>, con un identificador nuevo, el dato en la credencial y el mismo <code>State</code>. El servidor reconoce la conversación por el <code>State</code>, comprueba el código y ahora sí responde Accept o Reject. Puede haber varias rondas: cada una es un pedido y una respuesta completos.</p><p>La RFC es estricta con lo que puede viajar en un Access-Challenge: solo <code>Reply-Message</code>, <code>State</code>, atributos de fabricante, <code>Idle-Timeout</code>, <code>Session-Timeout</code> y <code>Proxy-State</code>. Nada de permisos: todavía no se autorizó a nadie.</p></div><figure class="fig fig-flujo" id="03-diagrama-5"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:740px" role="img" aria-label="Dos rondas con Access-Challenge en la VPN de Jorge. Uno: Jorge escribe usuario y contraseña. Dos: VPN-1 manda un Access-Request con identificador 17 y User-Password. Tres: aaa-2 comprueba la contraseña y responde Access-Challenge con un State y el texto escriba el código. Cuatro: el concentrador le muestra el mensaje y Jorge escribe el código. Cinco: nuevo Access-Request con identificador 18, el código y el mismo State. Seis: aaa-2 reconoce la conversación por el State, comprueba el código y responde Access-Accept con las redes que Jorge puede alcanzar.">
+  <defs>
+    <marker id="a35-fl-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a35-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <rect x="40" y="14" width="170" height="54" rx="10" class="caja"/><text x="125" y="38" text-anchor="middle" class="t t-b">Laptop de Jorge</text><text x="125" y="56" text-anchor="middle" class="t t-s t-m">en la calle</text>
+  <rect x="330" y="14" width="170" height="54" rx="10" class="c-tra"/><text x="415" y="38" text-anchor="middle" class="t t-b t-mono">VPN-1</text><text x="415" y="56" text-anchor="middle" class="t t-s">concentrador (NAS)</text>
+  <rect x="620" y="14" width="170" height="54" rx="10" class="c-apl"/><text x="705" y="38" text-anchor="middle" class="t t-b t-mono">aaa-2</text><text x="705" y="56" text-anchor="middle" class="t t-s">servidor AAA</text>
+  <line x1="125" y1="68" x2="125" y2="490" class="vida"/><line x1="415" y1="68" x2="415" y2="490" class="vida"/><line x1="705" y1="68" x2="705" y2="490" class="vida"/>
+
+  <line x1="125" y1="104" x2="413" y2="106" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#a35-fl-enl)"/><text x="137" y="96" class="t t-s">① usuario <tspan class="t-mono">jorge</tspan> y contraseña</text>
+  <line x1="415" y1="150" x2="703" y2="152" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a35-fl-apl)"/><text x="427" y="142" class="t t-s">② <tspan class="t-b">Access-Request</tspan> · id 17 · <tspan class="t-mono">User-Password</tspan></text>
+  <line x1="705" y1="200" x2="417" y2="202" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a35-fl-apl)"/><text x="430" y="192" class="t t-s">③ <tspan class="t-b">Access-Challenge</tspan> · id 17</text>
+  <text x="430" y="220" class="t t-s t-mono">State = a71f… · Reply-Message</text>
+  <line x1="415" y1="250" x2="127" y2="252" class="ln s-enl" style="stroke-width:2" marker-end="url(#a35-fl-enl)"/><text x="140" y="242" class="t t-s">④ «Escriba el código»</text>
+  <line x1="125" y1="296" x2="413" y2="298" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#a35-fl-enl)"/><text x="137" y="288" class="t t-s">código del teléfono</text>
+  <line x1="415" y1="342" x2="703" y2="344" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a35-fl-apl)"/><text x="427" y="334" class="t t-s">⑤ <tspan class="t-b">Access-Request</tspan> · id 18 · código</text>
+  <text x="427" y="362" class="t t-s t-mono">State = a71f… (el mismo)</text>
+  <line x1="705" y1="410" x2="417" y2="412" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a35-fl-apl)"/><text x="430" y="402" class="t t-s">⑥ <tspan class="t-b">Access-Accept</tspan> · id 18 · sus redes</text>
+  <line x1="415" y1="456" x2="127" y2="458" class="ln s-enl" style="stroke-width:2" marker-end="url(#a35-fl-enl)"/><text x="140" y="448" class="t t-s">túnel abierto</text>
+
+  <g class="t t-xs t-b">
+    <path d="M820 136v90" class="ln s-apl" style="stroke-width:3"/><text x="832" y="176" class="k-apl">RONDA 1</text><text x="832" y="190" class="t-m">la contraseña</text>
+    <path d="M820 326v100" class="ln s-apl" style="stroke-width:3"/><text x="832" y="372" class="k-apl">RONDA 2</text><text x="832" y="386" class="t-m">el código</text>
+  </g>
+  <text x="480" y="510" text-anchor="middle" class="t t-s t-m">Cada ronda es un pedido y una respuesta completos, con su propio identificador; el State une las dos.</text>
+</svg></div><figcaption><b>Dos rondas con Access-Challenge: la VPN de Jorge.</b> Tres participantes: la laptop de Jorge, el concentrador <code>VPN-1</code> y <code>aaa-2</code>; el tiempo corre hacia abajo. ① Jorge escribe usuario y contraseña. ② El concentrador manda un Access-Request (identificador 17) con <code>User-Password</code>. ③ <code>aaa-2</code> comprueba la contraseña y responde Access-Challenge con <code>State</code> = <code>a71f…</code> y <code>Reply-Message</code> «Escriba el código». ④ El concentrador le muestra el mensaje a Jorge, que escribe el código de su teléfono. ⑤ Nuevo Access-Request (identificador 18) con el código y el mismo <code>State</code>. ⑥ <code>aaa-2</code> reconoce la conversación por el <code>State</code>, comprueba el código y responde Access-Accept con las redes que Jorge puede alcanzar. A la derecha, las dos rondas marcadas: cada una es un pedido y una respuesta completos, con su propio identificador.</figcaption></figure><div class="prose"><p>El mismo mecanismo, repetido muchas veces, es el que lleva EAP: cada mensaje de EAP viaja dentro de un Access-Request o de un Access-Challenge, y una autenticación con certificados puede necesitar diez rondas. El capítulo <a href="08-eap.html">EAP</a> lo recorre, y el capítulo <a href="14-vpn-mfa-y-directorios.html">VPN, segundo factor y directorios</a> vuelve sobre el código del teléfono y sobre qué pasa cuando el usuario tarda más que la paciencia del NAS.</p></div></section>
+<section><h2>Leer y armar paquetes en Python</h2><div class="prose"><p>Con la forma de la cabecera y de los atributos, leer un paquete RADIUS es un ejercicio corto. Python trae el módulo <b><code>struct</code></b>, que convierte bytes en números y números en bytes según un formato. El formato de la cabecera es <code>!BBH16s</code>: el <code>!</code> dice «orden de red», con el byte más significativo primero; <code>B</code> es un byte sin signo (el código y el identificador); <code>H</code> son dos bytes sin signo (el largo); y <code>16s</code> son 16 bytes tal cual (el autenticador).</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lee el paquete del invitado con <code>struct</code></h3></div><p>Vas a guardar un programa corto de Python que lee, a mano, el Access-Request del invitado que abre este capítulo. Solo usa la biblioteca estándar. Copia este programa en un archivo llamado <code>leer_paquete.py</code>:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import struct</span>
+<span class="ln"></span>
+<span class="ln"># Un Access-Request de laboratorio: el invitado de la recepción en el Wi-Fi de la sede</span>
+<span class="ln">datos = bytes.fromhex(</span>
+<span class="ln">    "012a009c3f8e1c07a2d94b6e5c10f7a83b2e9d41"</span>
+<span class="ln">    "5012c6c66414300c3c20d0604fe5442b84b0"</span>
+<span class="ln">    "010f696e76697461646f2d30343132"</span>
+<span class="ln">    "04060a0a3c11"</span>
+<span class="ln">    "3d0600000013"</span>
+<span class="ln">    "1e2a30302d30302d35452d30302d35332d31373a4669627261456a656d706c6f2d496e76697461646f73"</span>
+<span class="ln">    "1f1330302d30302d35452d30302d35332d3442"</span>
+<span class="ln">    "200c41502d534544452d3037"</span>
+<span class="ln">    "0212890b821098a42672e949ca0f4a9be646"</span>
+<span class="ln">)</span>
+<span class="ln"></span>
+<span class="ln">codigo, ident, largo, autenticador = struct.unpack("!BBH16s", datos[:20])</span>
+<span class="ln">print("código:", codigo, "| identificador:", ident, "| largo:", largo, "bytes")</span>
+<span class="ln">print("autenticador:", autenticador.hex())</span>
+<span class="ln"></span>
+<span class="ln">NOMBRES = {1: "User-Name", 2: "User-Password", 4: "NAS-IP-Address",</span>
+<span class="ln">           30: "Called-Station-Id", 31: "Calling-Station-Id", 32: "NAS-Identifier",</span>
+<span class="ln">           61: "NAS-Port-Type", 80: "Message-Authenticator"}</span>
+<span class="ln"></span>
+<span class="ln">i = 20</span>
+<span class="ln">while i &lt; largo:</span>
+<span class="ln">    tipo, l = datos[i], datos[i + 1]</span>
+<span class="ln">    valor = datos[i + 2:i + l]</span>
+<span class="ln">    if tipo == 4:</span>
+<span class="ln">        legible = ".".join(str(b) for b in valor)</span>
+<span class="ln">    elif tipo == 61:</span>
+<span class="ln">        legible = struct.unpack("!I", valor)[0]</span>
+<span class="ln">    elif tipo in (2, 80):</span>
+<span class="ln">        legible = valor.hex() + "  (no es texto)"</span>
+<span class="ln">    else:</span>
+<span class="ln">        legible = valor.decode()</span>
+<span class="ln">    print(f"{tipo:3}  {NOMBRES.get(tipo, '?'):22} largo {l:3}  {legible}")</span>
+<span class="ln">    i += l</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 37 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Después córrelo en la carpeta donde lo guardaste:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><div class="cmd-l"><code>python leer_paquete.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 leer_paquete.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Compara la primera línea con la cabecera de la sección anterior: código 1, identificador 42, largo 156.</span></li><li><span>Recorre la lista de atributos: el bucle <code>while</code> es la carpeta de fichas, que salta usando solo el largo.</span></li><li><span>Borra la línea de <code>61</code> del diccionario <code>NOMBRES</code> y vuelve a correrlo.</span></li></ol><p><b>Qué observar:</b> salen ocho atributos, en el orden en que viajan, y el primero es <code>Message-Authenticator</code>, la firma que el capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a> explica (y que conviene que vaya primero). <code>User-Password</code> no es legible: está ocultada con el secreto compartido. Sin la línea del 61, el programa no sabe cómo se llama ese atributo y muestra un <code>?</code>, pero sigue leyendo los siguientes sin perderse: es la tolerancia del TLV, que permite saltar lo que no se conoce. En la consola de Windows, alguna tilde puede verse rara; no afecta la lectura.</p></div><div class="prose"><p>En un programa de verdad no hace falta escribir la tabla de nombres a mano: se usa un <b>diccionario</b> (<i>dictionary</i>), un archivo de texto con el nombre, el número y el tipo de cada atributo, como los que trae FreeRADIUS. La biblioteca pública <b>pyrad</b> lee esos diccionarios y arma o desarma paquetes con nombres en lugar de números. Con el diccionario del proyecto del curso, el mismo paquete se lee así, y además se recupera la contraseña, porque pyrad sabe deshacer la mezcla si le das el secreto:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">from pyrad.dictionary import Dictionary</span>
+<span class="ln">from pyrad.packet import AuthPacket</span>
+<span class="ln"></span>
+<span class="ln">p = AuthPacket(packet=datos, secret=b"lab-secreto-ap-sede",</span>
+<span class="ln">               dict=Dictionary("radius/datos/dictionary"))</span>
+<span class="ln">for nombre in p.keys():</span>
+<span class="ln">    print(nombre, p[nombre])</span>
+<span class="ln">print(p.PwDecrypt(p["User-Password"][0]))   # bienvenido-0412</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Dos advertencias prácticas. La primera: el cliente y el servidor de pyrad usan una función del sistema (<code>select.poll</code>) que no existe en Windows, así que en Windows conviene usar pyrad solo para armar y leer paquetes, como aquí. El proyecto del curso hace eso mismo con su propio módulo <code>radius/paquete.py</code>, escrito con <code>struct</code> para que se pueda leer entero, y lo usan su servidor y su <code>radclient</code>. La segunda: la contraseña de ese ejemplo apareció en claro con solo conocer el secreto. Guárdalo para el capítulo 5.</p></div></section>
+<section><h2>Ver RADIUS de verdad en Wireshark</h2><div class="prose"><p><b>Wireshark</b>, el analizador de tráfico gratuito, entiende RADIUS y muestra cada campo con su nombre. Es la herramienta para ver qué se dijo realmente entre un NAS y un servidor cuando dos personas no se ponen de acuerdo sobre «quién falló». Para practicar no hace falta capturar nada: el wiki de Wireshark publica capturas de ejemplo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Una captura pública, campo por campo</h3></div><p>Vas a descargar una captura de laboratorio con tráfico RADIUS entre un cliente y un servidor en la misma máquina, y leerla campo por campo. Necesitas <b>Wireshark</b> instalado (gratuito para Windows, macOS y Linux); solo abres un archivo.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -L -o radius_localhost.pcapng https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/radius_localhost.pcapng</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -L -o radius_localhost.pcapng https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/radius_localhost.pcapng</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Abre el archivo en Wireshark, escribe el filtro <code>radius.id == 97</code> y elige el primer paquete. En el panel del medio, despliega «RADIUS Protocol»: busca <code>Code</code>, <code>Packet identifier</code>, <code>Length</code> y <code>Authenticator</code>, y después la lista «Attribute Value Pairs».</span></li><li><span>Haz clic en el campo <code>Length</code> y mira qué bytes se resaltan en el panel de abajo. Haz lo mismo con un atributo.</span></li><li><span>Elige la respuesta (el segundo paquete con ese identificador): compara su <code>Code</code>, su identificador y sus atributos.</span></li><li><span>Cambia el filtro a <code>radius.code == 11</code> y abre el primer paquete: busca el atributo <code>State</code>. Luego filtra <code>radius.id == 104</code> y busca el mismo <code>State</code> en el pedido siguiente.</span></li></ol><p><b>Qué observar:</b> el pedido 97 es un Access-Request de 75 bytes con cinco atributos (<code>User-Name</code>, <code>User-Password</code>, <code>NAS-IP-Address</code>, <code>NAS-Port</code> y <code>Message-Authenticator</code>), y la respuesta, un Access-Accept con el mismo identificador. Al hacer clic en un campo, Wireshark resalta sus bytes: es el laboratorio de este capítulo con un paquete real. El código 11 es un Access-Challenge que lleva un <code>State</code> de 16 bytes, y el pedido 104 lo devuelve idéntico: así sabe el servidor que es la segunda ronda de la misma conversación (aquí, un EAP con desafío). La captura usa direcciones de una red de prueba y un usuario de ejemplo.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de la región cambió los puntos de acceso de su sede por otros de una marca distinta. Desde el primer día, una parte de los empleados tardaba más de diez segundos en conectarse al Wi-Fi, y algunos no se conectaban nunca. Los registros del servidor mostraban todos los pedidos aceptados en milisegundos. Una captura en el puerto del servidor resolvió el misterio: cada pedido llegaba tres veces, con el mismo identificador y el mismo autenticador, y la respuesta salía las tres veces. Las respuestas se perdían en el camino de vuelta porque un cortafuegos entre la sede y el centro de datos tenía una regla que dejaba pasar UDP hacia el 1812 pero solo esperaba la respuesta durante un segundo, y los equipos nuevos mandaban sus pedidos desde puertos de origen que el cortafuegos rotaba. La lección: con UDP, «el servidor respondió» y «el NAS recibió la respuesta» son dos cosas distintas, y solo una captura en los dos extremos dice cuál falló.</p></div><div class="ml"><b>En la práctica</b><p>Ante un «no me conecta», tres preguntas sobre los paquetes ordenan el diagnóstico. ¿Llegó el Access-Request al servidor? Si no llegó, el problema es de red, de puerto (1812 o 1645) o de un cortafuegos. ¿El servidor lo contestó y con qué código? Si contestó Reject, el motivo está en el registro del servidor; si contestó Accept, hay que mirar los atributos. ¿El NAS recibió la respuesta y la aceptó? Si el servidor ve el mismo identificador una y otra vez, las respuestas no están llegando o el NAS las descarta, casi siempre porque el secreto compartido no coincide.</p></div><div class="prose"><p>La idea que se lleva este capítulo es la que Graciela anotó en la primera página de su cuaderno: <b>un paquete RADIUS es una cabecera fija y una lista de atributos; quien entiende los bytes entiende cualquier servidor y cualquier biblioteca.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué cuatro campos tiene la cabecera de un paquete RADIUS y cuánto mide cada uno?</summary><p>Código (1 byte), identificador (1 byte), largo (2 bytes) y autenticador (16 bytes): 20 bytes en total.</p></details><details><summary>¿Qué diferencia hay entre el autenticador de un Access-Request y el de un Access-Accept?</summary><p>En el pedido es un número al azar que inventa el NAS; en la respuesta es una firma que calcula el servidor con MD5 sobre la respuesta, el autenticador del pedido y el secreto compartido.</p></details><details><summary>Un atributo empieza con los bytes <code>20 0c</code>. ¿Qué atributo es y cuántos bytes mide su valor?</summary><p>Tipo 0x20 = 32, <code>NAS-Identifier</code>; largo 0x0c = 12, así que el valor mide 12 − 2 = 10 bytes (por ejemplo, <code>AP-SEDE-07</code>).</p></details><details><summary>¿Por qué un equipo puede saltar un atributo que no conoce sin perderse en el resto del paquete?</summary><p>Porque cada atributo dice su propio largo: el equipo sabe dónde termina y dónde empieza el siguiente, aunque no sepa qué significa.</p></details><details><summary>El servidor recibe dos pedidos con el mismo origen, el mismo identificador y el mismo autenticador, separados por tres segundos. ¿Qué pasó y qué debe hacer?</summary><p>Es una retransmisión: probablemente se perdió su respuesta. Debe devolver la misma respuesta que ya dio, sin volver a decidir.</p></details><details><summary>¿Para qué sirve el atributo <code>State</code> en un Access-Challenge?</summary><p>Para que el servidor reconozca la siguiente ronda de la misma conversación: el NAS lo devuelve sin cambios en el Access-Request siguiente.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Por qué los protocolos de Internet eligieron el orden <i>big-endian</i> y qué procesadores comunes usan el orden contrario?<small>Pista: busca «network byte order little endian x86».</small></li><li>¿Qué tamaño máximo puede tener un paquete UDP sin fragmentarse en una red Ethernet, y qué pasa con un paquete RADIUS que lo supera?<small>Pista: busca «MTU 1500 fragmentación IP UDP».</small></li><li>¿Qué es la entropía de un número al azar y por qué un autenticador predecible debilita a RADIUS?<small>Pista: busca «RADIUS Request Authenticator unpredictable <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> section 3».</small></li><li>¿Cómo funcionan los filtros de visualización de Wireshark y qué diferencia hay con los filtros de captura?<small>Pista: busca «Wireshark display filter vs capture filter».</small></li><li>¿Qué es un cortafuegos con estado (<i>stateful firewall</i>) y cómo trata una «conversación» UDP si no hay conexión?<small>Pista: busca «stateful firewall UDP timeout».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865: Remote Authentication Dial In User Service (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5080" target="_blank" rel="noopener">RFC 5080: problemas comunes de las implementaciones de RADIUS, con duplicados y reintentos (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580: RADIUS con 802.1X, con el formato de Called-Station-Id y Calling-Station-Id (inglés) <small>norma</small></a><a class="vid" href="https://www.iana.org/assignments/radius-types/radius-types.xhtml" target="_blank" rel="noopener">Registro de tipos de paquetes y atributos RADIUS de la IANA (inglés) <small>referencia</small></a><a class="vid" href="https://wiki.wireshark.org/SampleCaptures" target="_blank" rel="noopener">Capturas de ejemplo del wiki de Wireshark (inglés) <small>herramienta</small></a><a class="vid" href="https://aaramirez.github.io/automatizacion-del-bng/03-radius-en-bytes.html" target="_blank" rel="noopener">Automatizar el BNG, capítulo «Un servidor RADIUS para el BNG en Python»: el mismo paquete en la banda ancha <small>lectura</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const P={
+    req:'012a009c3f8e1c07a2d94b6e5c10f7a83b2e9d415012c6c66414300c3c20d0604fe5442b84b0010f696e76697461646f2d3034313204060a0a3c113d06000000131e2a30302d30302d35452d30302d35332d31373a4669627261456a656d706c6f2d496e76697461646f731f1330302d30302d35452d30302d35332d3442200c41502d534544452d30370212890b821098a42672e949ca0f4a9be646',
+    acc:'022a006e915e43a48ef5de8822e0e7feef5a0bbf5012eed0cbc75c46c369e2767e28a98ce14a40060000000d41060000000651053930300b0f736f6c6f2d696e7465726e65741b060000384055060000012c1a10ee6b2803010a696e76697461646f1a0cee6b2803050600002710'
+  };
+  const COD={1:'Access-Request',2:'Access-Accept',3:'Access-Reject',11:'Access-Challenge'};
+  const A={1:['User-Name','txt','quién dice ser'],2:['User-Password','oculta','la contraseña, ocultada con el secreto compartido y el autenticador'],4:['NAS-IP-Address','ip','la dirección del punto de acceso que pregunta'],
+    11:['Filter-Id','txt','el nombre de un filtro ya configurado en el punto de acceso'],27:['Session-Timeout','int','segundos máximos de la sesión'],30:['Called-Station-Id','txt','a qué se llamó: MAC del punto de acceso y nombre de la red'],
+    31:['Calling-Station-Id','txt','quién llamó: la MAC del equipo del invitado'],32:['NAS-Identifier','txt','el nombre del punto de acceso'],61:['NAS-Port-Type','int','qué clase de puerta es'],
+    64:['Tunnel-Type','tag','clase de túnel: 13 es VLAN (RFC 3580)'],65:['Tunnel-Medium-Type','tag','medio: 6 es IEEE 802'],81:['Tunnel-Private-Group-Id','txt','el número de VLAN, escrito como texto'],
+    85:['Acct-Interim-Interval','int','cada cuántos segundos mandar un aviso de contabilidad'],80:['Message-Authenticator','firma','firma HMAC-MD5 de todo el paquete con el secreto'],26:['Vendor-Specific','vsa','caja de atributos de un fabricante']};
+  const VAL={61:{19:'Wireless - IEEE 802.11'},64:{13:'VLAN'},65:{6:'IEEE-802'}};
+  const W={1:'W-Perfil-Wifi',5:'W-Ancho-Banda-Kbps'};
+  let segs=[],bytes=[],sel=0,pk='req';
+  const h2=n=>n.toString(16).padStart(2,'0');
+  function leer(){
+    bytes=P[pk].match(/../g).map(x=>parseInt(x,16));segs=new Array(bytes.length);
+    const cab=[['Código',0,1,'cab'],['Identificador',1,1,'cab'],['Largo',2,2,'cab'],['Autenticador',4,16,'cab']];
+    const lista=[];
+    cab.forEach(([n,a,l])=>{const g={nombre:n,de:a,a:a+l,attr:null};lista.push(g);for(let i=a;i<a+l;i++)segs[i]={g,parte:'cab'};});
+    let i=20;
+    while(i<bytes.length){const t=bytes[i],l=bytes[i+1];const d=A[t]||['Atributo '+t,'hex','desconocido'];
+      const g={nombre:d[0],de:i,a:i+l,attr:t,tipo:d[1],desc:d[2]};lista.push(g);
+      segs[i]={g,parte:'t'};segs[i+1]={g,parte:'l'};
+      if(t===26){for(let k=i+2;k<i+6;k++)segs[k]={g,parte:'ven'};segs[i+6]={g,parte:'vt'};segs[i+7]={g,parte:'vl'};for(let k=i+8;k<i+l;k++)segs[k]={g,parte:'v'};}
+      else for(let k=i+2;k<i+l;k++)segs[k]={g,parte:'v'};
+      i+=l;}
+    return lista;
+  }
+  function valorDe(g){
+    const v=bytes.slice(g.de+2,g.a);const txt=String.fromCharCode.apply(null,v);
+    switch(g.tipo){
+      case 'txt':return '«'+txt+'»';
+      case 'ip':return v.join('.');
+      case 'int':{const n=v.reduce((a,b)=>a*256+b,0);return n+(VAL[g.attr]&&VAL[g.attr][n]?' = '+VAL[g.attr][n]:'')+(g.attr===27?' s = '+(n/3600)+' h':'');}
+      case 'tag':{const n=v.slice(1).reduce((a,b)=>a*256+b,0);return 'etiqueta '+v[0]+', valor '+n+(VAL[g.attr]&&VAL[g.attr][n]?' = '+VAL[g.attr][n]:'');}
+      case 'vsa':{const ven=v.slice(0,4).reduce((a,b)=>a*256+b,0);const st=v[4],sl=v[5],sv=v.slice(6);
+        const nm=W[st]||('subatributo '+st);const val=st===5?sv.reduce((a,b)=>a*256+b,0)+' kbps':'«'+String.fromCharCode.apply(null,sv)+'»';
+        return 'fabricante '+ven+' (la marca W, ficticia) → '+nm+' = '+val;}
+      default:return v.map(h2).join(' ');
+    }
+  }
+  function pintar(){
+    const lista=leer();
+    const G=$('#a3a-grid');let h='';
+    for(let r=0;r<bytes.length;r+=16){h+='<span class="a3a-off">'+h2(r>>8)+h2(r&255)+'</span>';
+      for(let c=0;c<16;c++){const i=r+c;if(i>=bytes.length){h+='<span></span>';continue;}
+        const s=segs[i];const cl={cab:'cab',t:'t',l:'l',v:'v',ven:'vsa',vt:'vsa',vl:'vsa'}[s.parte];
+        h+='<button type="button" class="a3a-b '+cl+'" data-i="'+i+'" aria-label="byte '+(i+1)+', '+h2(bytes[i])+'">'+h2(bytes[i])+'</button>';}}
+    G.innerHTML=h;
+    $('#a3a-campos').innerHTML=lista.map((g,k)=>'<button type="button" data-k="'+g.de+'" aria-pressed="false">'+g.nombre+'</button>').join('');
+    marcar(sel<bytes.length?sel:0,false);
+  }
+  function marcar(i,foco){
+    sel=i;const s=segs[i],g=s.g;
+    document.querySelectorAll('[id="03-lab-1"] .a3a-b').forEach(b=>{const j=+b.dataset.i;b.classList.toggle('grupo',j>=g.de&&j<g.a);b.classList.toggle('sel',j===i);});
+    document.querySelectorAll('[id="03-lab-1"] .a3a-campos button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.k===g.de));
+    if(foco){const b=document.querySelector('[id="03-lab-1"] .a3a-b[data-i="'+i+'"]');if(b)b.focus();}
+    const by=bytes[i];let o='<span class="big">Byte '+(i+1)+' de '+bytes.length+' · 0x'+h2(by)+' = '+by+'</span>';
+    if(s.parte==='cab'){
+      const ex={Código:'Qué mensaje es: '+by+' = '+(COD[bytes[0]]||'?')+'.',Identificador:'El número de trámite: '+bytes[1]+'. La respuesta repite el del pedido; así el punto de acceso las empareja.',
+        Largo:'Dos bytes: 0x'+h2(bytes[2])+h2(bytes[3])+' = '+(bytes[2]*256+bytes[3])+' bytes, el paquete entero con la cabecera.',
+        Autenticador:(bytes[0]===1?'16 bytes al azar que inventa el punto de acceso para este pedido. Se usan para ocultar la contraseña y para verificar la respuesta.':'16 bytes de firma: MD5 de esta respuesta, del autenticador del pedido y del secreto compartido. Si no coincide, el punto de acceso la descarta.')}[g.nombre];
+      o+='<span><b>Cabecera · '+g.nombre+'</b> (bytes '+(g.de+1)+' a '+g.a+'). '+ex+'</span>';
+    } else {
+      const parte={t:'el tipo (qué atributo es)',l:'el largo del atributo entero, contando el tipo y este byte',v:'el valor',ven:'el número de fabricante (4 bytes)',vt:'el subtipo del fabricante',vl:'el largo del subatributo'}[s.parte];
+      o+='<span><b>Atributo '+g.attr+' · '+g.nombre+'</b> (bytes '+(g.de+1)+' a '+g.a+', '+(g.a-g.de)+' en total). Este byte es '+parte+'.</span>';
+      o+='<span>Qué dice: '+g.desc+'. Valor: <b>'+valorDe(g)+'</b></span>';
+      if(s.parte==='l')o+='<span>'+(g.a-g.de)+' = 2 bytes de tipo y largo + '+(g.a-g.de-2)+' de valor. Con este número se salta al atributo siguiente.</span>';
+    }
+    $('#a3a-out').innerHTML=o;
+  }
+  const grid=$('#a3a-grid');
+  grid.addEventListener('mouseover',e=>{const b=e.target.closest('.a3a-b');if(b)marcar(+b.dataset.i,false);});
+  grid.addEventListener('click',e=>{const b=e.target.closest('.a3a-b');if(b)marcar(+b.dataset.i,true);});
+  grid.addEventListener('focusin',e=>{const b=e.target.closest('.a3a-b');if(b&&+b.dataset.i!==sel)marcar(+b.dataset.i,false);});
+  grid.addEventListener('keydown',e=>{const d={ArrowRight:1,ArrowLeft:-1,ArrowDown:16,ArrowUp:-16}[e.key];if(d===undefined)return;e.preventDefault();marcar(Math.max(0,Math.min(bytes.length-1,sel+d)),true);});
+  $('#a3a-campos').addEventListener('click',e=>{const b=e.target.closest('button');if(b)marcar(+b.dataset.k,false);});
+  document.querySelectorAll('[id="03-lab-1"] .btns button[data-p]').forEach(b=>b.addEventListener('click',()=>{pk=b.dataset.p;sel=0;
+    document.querySelectorAll('[id="03-lab-1"] .btns button[data-p]').forEach(x=>x.setAttribute('aria-pressed',x===b));pintar();}));
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const NS=[10,40,120,256,300,800,2000,5000];
+  let semilla=7;
+  function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+  function simular(p,esp,ints,r){
+    const intentos=[];let llegadas=0,fin=null;
+    for(let k=0;k<ints;k++){const t0=k*esp;const ida=r()>=p;let vuelta=false;
+      if(ida){llegadas++;vuelta=r()>=p;}
+      intentos.push({t0,ida,vuelta,dup:ida&&llegadas>1});
+      if(vuelta){fin=t0+0.02;break;}}
+    return {intentos,llegadas,fin,fallo:fin===null,dups:Math.max(0,llegadas-1),espera:fin===null?ints*esp:fin};
+  }
+  function calc(){
+    const p=+$('#a3b-p').value/100,esp=+$('#a3b-e').value,ints=+$('#a3b-i').value,n=NS[+$('#a3b-n').value];
+    $('#a3b-pv').textContent=Math.round(p*100)+' %';$('#a3b-ev').textContent=esp+' s';$('#a3b-iv').textContent=ints;$('#a3b-nv').textContent=n.toLocaleString('es');
+    const ej=simular(p,esp,ints,rng(semilla));
+    // dibujo
+    const XA=110,XS=470,T=ints*esp+0.5,Y=t=>70+t/T*230;
+    let h='<rect x="40" y="10" width="140" height="44" rx="8" class="a3b-p"/><text x="110" y="37" text-anchor="middle" class="a3b-t">AP-SEDE-07</text>';
+    h+='<rect x="400" y="10" width="140" height="44" rx="8" class="a3b-p s"/><text x="470" y="37" text-anchor="middle" class="a3b-t">aaa-1</text>';
+    h+='<line x1="'+XA+'" y1="54" x2="'+XA+'" y2="320" class="a3b-vida"/><line x1="'+XS+'" y1="54" x2="'+XS+'" y2="320" class="a3b-vida"/>';
+    ej.intentos.forEach((it,k)=>{const y=Y(it.t0);
+      h+='<text x="8" y="'+(y+4)+'" class="a3b-s">'+it.t0+' s</text>';
+      if(it.ida){h+='<line x1="'+XA+'" y1="'+y+'" x2="'+(XS-4)+'" y2="'+(y+8)+'" class="a3b-ida"/><path d="M'+XS+' '+(y+8)+'l-10 -6v10z" style="fill:var(--c-tra)"/>';
+        h+='<text x="'+(XA+10)+'" y="'+(y-5)+'" class="a3b-s">intento '+(k+1)+' · id 42 · mismo autenticador</text>';
+        if(it.dup)h+='<text x="'+(XS+8)+'" y="'+(y+12)+'" class="a3b-dup">duplicado: misma respuesta</text>';
+        else h+='<text x="'+(XS+8)+'" y="'+(y+12)+'" class="a3b-s">decide y guarda</text>';
+        if(it.vuelta){h+='<line x1="'+XS+'" y1="'+(y+12)+'" x2="'+(XA+4)+'" y2="'+(y+20)+'" class="a3b-vu"/><path d="M'+XA+' '+(y+20)+'l10 -4v10z" style="fill:var(--c-apl)"/><text x="'+(XA-8)+'" y="'+(y+24)+'" text-anchor="end" class="a3b-ok">✓</text>';}
+        else{const xm=(XA+XS)/2;h+='<line x1="'+XS+'" y1="'+(y+12)+'" x2="'+xm+'" y2="'+(y+16)+'" class="a3b-vu"/><path d="M'+(xm-6)+' '+(y+10)+'l12 12M'+(xm+6)+' '+(y+10)+'l-12 12" class="a3b-x"/><text x="'+(xm+12)+'" y="'+(y+30)+'" class="a3b-no">respuesta perdida</text>';}
+      }else{const xm=(XA+XS)/2;h+='<line x1="'+XA+'" y1="'+y+'" x2="'+xm+'" y2="'+(y+4)+'" class="a3b-ida"/><path d="M'+(xm-6)+' '+(y-4)+'l12 12M'+(xm+6)+' '+(y-4)+'l-12 12" class="a3b-x"/>';
+        h+='<text x="'+(XA+10)+'" y="'+(y-5)+'" class="a3b-s">intento '+(k+1)+' · id 42</text><text x="'+(xm+12)+'" y="'+(y+14)+'" class="a3b-no">pedido perdido</text>';}
+    });
+    if(ej.fallo){const y=Y(ints*esp);h+='<text x="'+XA+'" y="'+Math.min(316,y+4)+'" class="a3b-no">✗ se rinde: prueba con aaa-2</text>';}
+    $('#a3b-svg').innerHTML=h;
+    // mil pedidos
+    const r=rng(12345);let fallos=0,dups=0,suma=0,ok=0,max=0;
+    for(let j=0;j<1000;j++){const s=simular(p,esp,ints,r);if(s.fallo)fallos++;else{ok++;suma+=s.espera;max=Math.max(max,s.espera);}dups+=s.dups;}
+    const puertos=Math.ceil(n/256);
+    $('#a3b-out').innerHTML=
+      '<span class="big">Este pedido: '+(ej.fallo?'sin respuesta después de '+ints+' intentos ('+(ints*esp)+' s)':'respondido en el intento '+ej.intentos.length+(ej.fin>1?', a los '+ej.fin.toFixed(2).replace('.',',')+' s':' en 20 ms'))+'; el servidor lo recibió '+ej.llegadas+' '+(ej.llegadas===1?'vez':'veces')+'.</span>'+
+      '<span>Mil pedidos: <b>'+fallos+'</b> sin respuesta (el punto de acceso pasa a aaa-2), espera media de los respondidos '+(ok?(suma/ok).toFixed(2).replace('.',','):'—')+' s y la peor '+max.toFixed(1).replace('.',',')+' s. El servidor recibió <b>'+dups+'</b> duplicados y los reconoció por el origen, el identificador y el autenticador.</span>'+
+      (p>0&&ints===1?'<span class="warn">Sin reintentos, cada pérdida es un usuario que no entra.</span>':'')+
+      (esp*ints>10?'<span class="warn">El usuario puede esperar más de '+(esp*ints)+' s antes de que se pruebe el otro servidor: muchos teléfonos se rinden antes.</span>':'')+
+      '<span>Pedidos pendientes a la vez: '+n.toLocaleString('es')+'. Con un identificador de un byte caben 256 por puerto de origen: '+(puertos===1?'alcanza con un puerto.':'el punto de acceso necesita <b>'+puertos+' puertos de origen</b>; si reutilizara identificadores, el servidor tomaría pedidos nuevos por duplicados.')+'</span>';
+  }
+  ['#a3b-p','#a3b-e','#a3b-i','#a3b-n'].forEach(s=>$(s).addEventListener('input',calc));
+  $('#a3b-otro').addEventListener('click',()=>{semilla=Math.floor(Math.random()*1e9);calc();});
+  calc();
+})();
+</script>
+</body>
+</html>

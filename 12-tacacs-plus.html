@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TACACS+ · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="tacacs-plus">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 12 DE 16</span><h1>TACACS+: quién administra los equipos de red y qué comandos puede escribir</h1><p class="lede">Entrar a la consola de un router es tener en la mano el servicio de miles de clientes. TACACS+ es el protocolo que decide quién entra, revisa cada comando antes de que se ejecute y anota todo lo que se escribió, en conversaciones separadas y sobre TCP. Este capítulo lo abre por dentro, con su cifrado viejo y su corrección nueva.</p></header>
+<section><div class="prose"><p>Un miércoles a las 3:07 de la mañana, el router de agregación <code>AGR-NORTE-1</code> de Fibra Ejemplo pierde la ruta hacia la red interna <code>10.30.0.0/16</code>, por la que los sistemas del centro de datos llegan a los equipos de la central Norte. Durante varios minutos, el NOC pierde de vista las OLT de Las Acacias y de los barrios vecinos, hasta que Beatriz, la jefa de turno, vuelve a poner la ruta sin saber quién la quitó. A las 8:00, en la reunión del NOC, Beatriz hace la pregunta de siempre: «¿alguien tocó algo?». Silencio. Hasta hace poco, la respuesta habría tardado días: los 150 equipos de la red tenían la misma cuenta <code>admin</code> con la misma contraseña, y cualquiera de las cuarenta personas que la conocían podía haber sido. Pero este año el NOC empezó a pasar sus equipos a un servidor central, y el <code>AGR-NORTE-1</code> fue de los primeros. Beatriz abre el registro del servidor <code>tacacs-1</code>, filtra por <code>AGR-NORTE-1</code> y por la hora, y en treinta segundos tiene el comando, la persona, la terminal desde la que lo escribió y el segundo exacto.</p><p>Este capítulo cuenta cómo se llega de un mundo al otro. El protocolo que lo hace posible es <b>TACACS+</b>, y su trabajo es distinto del que hace RADIUS en el Wi-Fi: no decide si alguien entra a la red, sino <b>qué puede hacer una persona dentro de un equipo de red</b>, comando por comando.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la sala de máquinas de un edificio. Antes, la llave colgaba de un clavo en la portería y cualquiera del personal la tomaba: nadie sabía quién había entrado ni qué había tocado. Ahora hay un encargado en la puerta con una lista. Primero te reconoce. Después, cada vez que quieres mover una palanca, le dices cuál y él te contesta «esa sí» o «esa no, no es de tu área». Y anota en un cuaderno cada palanca que moviste y a qué hora. Si una mañana el ascensor amanece apagado, se abre el cuaderno y se sabe quién fue en un minuto.</p></div></section>
+<section><h2>El problema: 150 equipos con la misma clave de administrador</h2><div class="prose"><p>El NOC de Fibra Ejemplo administra unos 150 equipos: los dos routers del núcleo (<code>CORE-1</code> y <code>CORE-2</code>), los routers de agregación de cada central, los BNG, las 48 OLT y los switches de los centros de datos, todos en la red de gestión <code>10.10.0.0/16</code>. Cada uno tiene una consola a la que se entra por <b>SSH</b> (<i>Secure Shell</i>, intérprete de comandos seguro), el protocolo cifrado de acceso remoto, o, en emergencias, por un cable al puerto de consola.</p><p>La forma más simple de administrarlos es la peor: <b>una cuenta local en cada equipo</b>, la misma en todos, con la contraseña en una planilla compartida. Tiene cuatro problemas que crecen con la red:</p><ul><li><b>Nadie es nadie.</b> Todos entran como <code>admin</code>. Los registros del equipo dicen «admin cambió la configuración», que no sirve para nada.</li><li><b>Las bajas no existen.</b> Cuando un técnico deja la empresa, sigue sabiendo la contraseña. Cambiarla en 150 equipos un viernes es un proyecto; por eso no se hace.</li><li><b>Todo o nada.</b> La cuenta <code>admin</code> puede todo, incluido borrar la configuración. El técnico de campo que solo necesita ver el estado de una OLT tiene el mismo poder que el ingeniero de guardia.</li><li><b>El cuaderno no existe.</b> Si algo se rompe a las 3 de la mañana, no hay forma de saber qué comando lo rompió.</li></ul><p>La solución es la misma idea de todo el curso: <b>centralizar</b>. Cada equipo le pregunta a un servidor central quién es la persona, qué puede hacer y le cuenta qué hizo. En la sede de Fibra Ejemplo, Irene montó dos servidores para eso, <code>tacacs-1</code> y <code>tacacs-2</code>, separados de <code>aaa-1</code> y <code>aaa-2</code>, que atienden el Wi-Fi y la VPN.</p></div><figure class="fig fig-arquitectura" id="12-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:760px" role="img" aria-label="Antes y después. A la izquierda, antes: siete equipos de la red de gestión, cada uno con la misma cuenta admin, y una planilla compartida con la contraseña de la que salen flechas hacia cuarenta personas. A la derecha, después: los mismos equipos preguntan por TCP 49 a tacacs-1 y tacacs-2, que consultan el directorio; cada persona del NOC entra con su propia cuenta y al costado de los servidores está el registro de contabilidad con cada comando. En cada equipo queda una cuenta local de emergencia en un sobre cerrado">
+  <defs>
+    <marker id="a121-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a121-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <rect x="16" y="16" width="440" height="438" rx="14" class="caja" style="stroke:var(--warm);stroke-dasharray:6 4"/>
+  <text x="32" y="42" class="t t-b k-warm">Antes: una cuenta para todos</text>
+  <rect x="504" y="16" width="440" height="438" rx="14" class="d-oper"/>
+  <text x="520" y="42" class="t t-b k-oper">Después: cada persona con su cuenta</text>
+  <g class="t" style="font-size:12px">
+    <rect x="36" y="60" width="180" height="60" rx="10" class="caja" style="stroke:var(--warm)"/>
+    <text x="48" y="84" class="t-b">planilla compartida</text><text x="48" y="104" class="t-mono" style="font-size:11px">admin / Fibra2019!</text>
+    <text x="240" y="84" class="t-b k-warm">40 personas la conocen,</text><text x="240" y="102" class="k-warm">incluidas las que se fueron</text>
+  </g>
+  <g class="t" style="font-size:12px">
+    <rect x="36" y="150" width="128" height="40" rx="8" class="caja"/><text x="100" y="168" text-anchor="middle" class="t-b">CORE-1</text><text x="100" y="183" text-anchor="middle" class="t-m">admin</text>
+    <rect x="178" y="150" width="128" height="40" rx="8" class="caja"/><text x="242" y="168" text-anchor="middle" class="t-b">CORE-2</text><text x="242" y="183" text-anchor="middle" class="t-m">admin</text>
+    <rect x="320" y="150" width="120" height="40" rx="8" class="caja"/><text x="380" y="168" text-anchor="middle" class="t-b">AGR-NORTE-1</text><text x="380" y="183" text-anchor="middle" class="t-m">admin</text>
+    <rect x="36" y="206" width="128" height="40" rx="8" class="caja"/><text x="100" y="224" text-anchor="middle" class="t-b">BNG-NORTE-1</text><text x="100" y="239" text-anchor="middle" class="t-m">admin</text>
+    <rect x="178" y="206" width="128" height="40" rx="8" class="caja"/><text x="242" y="224" text-anchor="middle" class="t-b">OLT-NORTE-1</text><text x="242" y="239" text-anchor="middle" class="t-m">admin</text>
+    <rect x="320" y="206" width="120" height="40" rx="8" class="caja"/><text x="380" y="224" text-anchor="middle" class="t-b">OLT-NORTE-3</text><text x="380" y="239" text-anchor="middle" class="t-m">admin</text>
+    <text x="36" y="276" class="t-m">… y unos 140 equipos más, todos con la misma clave</text>
+    <text x="36" y="316" class="t-b">Lo que no se sabe:</text>
+    <text x="36" y="338">· quién entró y qué escribió</text>
+    <text x="36" y="358">· cómo dar de baja a quien se fue</text>
+    <text x="36" y="378">· cómo limitar al técnico que solo mira</text>
+    <text x="36" y="410" class="k-warm t-b">El registro del equipo dice: «admin cambió algo».</text>
+  </g>
+  <line x1="126" y1="120" x2="126" y2="148" class="ln" style="stroke:var(--warm)" marker-end="url(#a121-fl)"/>
+
+  <g class="t" style="font-size:12px">
+    <rect x="524" y="60" width="120" height="40" rx="8" class="caja"/><text x="584" y="85" text-anchor="middle" class="t-b">CORE-2</text>
+    <rect x="524" y="110" width="120" height="40" rx="8" class="caja"/><text x="584" y="135" text-anchor="middle" class="t-b">AGR-NORTE-1</text>
+    <rect x="524" y="160" width="120" height="40" rx="8" class="caja"/><text x="584" y="185" text-anchor="middle" class="t-b">OLT-NORTE-1</text>
+    <rect x="524" y="210" width="120" height="40" rx="8" class="caja"/><text x="584" y="235" text-anchor="middle" class="t-b">… 150 equipos</text>
+    <rect x="736" y="96" width="190" height="100" rx="10" class="c-apl"/>
+    <text x="752" y="122" class="t-b">tacacs-1 y tacacs-2</text><text x="752" y="142">roles y reglas por comando</text><text x="752" y="160">consultan el directorio</text><text x="752" y="180" class="t-m">red de gestión 10.10.0.0/16</text>
+    <rect x="736" y="226" width="190" height="80" rx="10" class="caja"/>
+    <text x="752" y="250" class="t-b">Contabilidad</text><text x="752" y="270">cada comando: quién, dónde,</text><text x="752" y="288">cuándo y qué</text>
+    <rect x="524" y="330" width="400" height="56" rx="10" class="caja"/>
+    <text x="540" y="352" class="t-b">NOC: Daniela, Rodrigo y Beatriz</text><text x="540" y="372">técnicos: Jorge, Marta, Raúl · cada uno con su cuenta</text>
+    <rect x="524" y="400" width="400" height="40" rx="8" class="caja" style="stroke-dasharray:4 3"/>
+    <text x="540" y="425">en cada equipo: cuenta local de emergencia, en sobre cerrado</text>
+  </g>
+  <path d="M644 80 C690 80 700 130 734 132" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a121-apl)"/>
+  <path d="M644 130 H734" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a121-apl)"/>
+  <path d="M644 180 C690 180 700 150 734 150" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a121-apl)"/>
+  <path d="M644 230 C690 230 700 170 734 168" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a121-apl)"/>
+  <text x="664" y="62" class="t k-apl t-b" style="font-size:12px">TCP 49</text>
+  <line x1="830" y1="196" x2="830" y2="224" class="ln" marker-end="url(#a121-fl)"/>
+  <line x1="724" y1="330" x2="660" y2="254" class="ln ln-d" marker-end="url(#a121-fl)"/>
+</svg></div><figcaption><b>Antes y después.</b> A la izquierda, antes: seis equipos de la red de gestión (<code>CORE-1</code>, <code>CORE-2</code>, <code>AGR-NORTE-1</code>, <code>BNG-NORTE-1</code>, <code>OLT-NORTE-1</code> y <code>OLT-NORTE-3</code>), cada uno con la misma cuenta <code>admin</code>, y una planilla compartida con la contraseña de la que salen flechas hacia cuarenta personas. A la derecha, después: los mismos equipos preguntan por TCP 49 a <code>tacacs-1</code> y <code>tacacs-2</code>, que consultan el directorio de la empresa; cada persona del NOC entra con su propia cuenta, y al costado de los servidores, el registro de contabilidad con cada comando. En un rincón de cada equipo, una cuenta local de emergencia en un sobre cerrado.</figcaption></figure></section>
+<section><h2>TACACS+ (<a href="https://www.rfc-editor.org/rfc/rfc8907" target="_blank" rel="noopener">RFC 8907</a>): TCP 49 y las tres preguntas separadas</h2><div class="prose"><p>TACACS+ tiene una historia larga para un protocolo que recién tiene RFC hace pocos años. El <b>TACACS</b> original (<i>Terminal Access Controller Access-Control System</i>, sistema de control de acceso del controlador de terminales) es de los años ochenta, de la red militar de los Estados Unidos, y quedó descrito en la <a href="https://www.rfc-editor.org/rfc/rfc1492" target="_blank" rel="noopener">RFC 1492</a> de 1993. A comienzos de los noventa, Cisco lo rediseñó por completo y lo llamó <b>TACACS+</b>: es otro protocolo, incompatible con el viejo, que se volvió el estándar de hecho para administrar equipos de red de todas las marcas. Durante casi treinta años se usó a partir de un borrador; la <b><a href="https://www.rfc-editor.org/rfc/rfc8907" target="_blank" rel="noopener">RFC 8907</a></b>, de septiembre de 2020, lo describió por fin tal como se usa, con categoría informativa.</p><p>Dos decisiones de diseño lo distinguen de RADIUS:</p><p><b>Viaja sobre TCP, en el puerto 49.</b> Cada conversación es una conexión TCP, con entrega garantizada y en orden. No hay reintentos a ciegas ni identificadores de 256 valores como en RADIUS: si el servidor está caído, la conexión no se establece y el equipo lo sabe al instante. Un equipo puede abrir una conexión por cada conversación o mantener una sola para todas, con la bandera de <b>conexión única</b> (<i>single-connect</i>).</p><p><b>Separa las tres preguntas.</b> En RADIUS, la autenticación y la autorización viajan juntas: el Access-Accept dice a la vez «sí, eres tú» y «esto es lo que puedes hacer». TACACS+ tiene tres tipos de conversación independientes, cada uno con sus propios mensajes:</p><div class="tbl"><table><thead><tr><th>Pregunta</th><th>Tipo</th><th>Mensajes</th><th>Qué se responde</th></tr></thead><tbody><tr><td>¿Quién eres?</td><td>Autenticación (<i>authentication</i>), tipo 1</td><td>START, REPLY, CONTINUE</td><td>PASS, FAIL o «dame más datos» (GETUSER, GETPASS, GETDATA)</td></tr><tr><td>¿Puedes hacer esto?</td><td>Autorización (<i>authorization</i>), tipo 2</td><td>REQUEST, RESPONSE</td><td>PASS_ADD, PASS_REPL, FAIL o ERROR</td></tr><tr><td>¿Qué hiciste?</td><td>Contabilidad (<i>accounting</i>), tipo 3</td><td>REQUEST, REPLY</td><td>SUCCESS o ERROR</td></tr></tbody></table></div><p>Separarlas tiene una ventaja que se aprovecha mucho: un equipo puede autenticar contra un servidor, autorizar contra otro y mandar la contabilidad a un tercero, y la autorización se puede preguntar muchas veces durante una misma sesión, una por cada comando.</p><p>Así se ve la conversación cuando Daniela, del turno de noche, entra por SSH a <code>CORE-2</code>:</p><ol class="steps"><li><span>El router manda un <b>START</b> de autenticación: «hay alguien en la terminal <code>tty1</code>, desde la dirección <code>10.10.40.34</code>».</span></li><li><span><code>tacacs-1</code> contesta un <b>REPLY</b> con estado <b>GETUSER</b>: «pídele el usuario», con el texto que el router debe mostrar.</span></li><li><span>El router le muestra <code>Usuario:</code> a Daniela y manda su respuesta en un <b>CONTINUE</b>.</span></li><li><span><code>tacacs-1</code> contesta <b>GETPASS</b>: «ahora la contraseña».</span></li><li><span>El router manda la contraseña en otro <b>CONTINUE</b>.</span></li><li><span><code>tacacs-1</code> la comprueba contra el directorio (y, si la política lo pide, un segundo factor, como en el <a href="14-vpn-mfa-y-directorios.html">capítulo 14</a>) y contesta <b>PASS</b>.</span></li><li><span>El router pide la autorización para abrir una consola (<code>service=shell</code>) y recibe sus atributos: el nivel de privilegio, el tiempo de inactividad.</span></li><li><span>El router manda la contabilidad del inicio: «Daniela entró a las 2:41».</span></li></ol></div><figure class="fig fig-flujo" id="12-diagrama-2"><div class="lienzo"><svg viewBox="0 0 980 700" style="min-width:780px" role="img" aria-label="Flujo de una sesión de TACACS+ en CORE-2. Participantes: la terminal de Daniela por SSH, el router CORE-2 y tacacs-1. Autenticación: uno, START; dos, REPLY GETUSER; tres, CONTINUE con el usuario; cuatro, REPLY GETPASS; cinco, CONTINUE con la contraseña; seis, REPLY PASS. Autorización de la consola: siete, REQUEST service=shell y RESPONSE PASS_ADD con priv-lvl 7. Por cada comando: ocho, REQUEST cmd=show y PASS_ADD, el comando se ejecuta; nueve, REQUEST cmd=configure y FAIL, el router muestra comando no autorizado. Contabilidad: diez, REQUEST START al entrar y un STOP por cada comando ejecutado">
+  <defs>
+    <marker id="a122-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a122-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a122-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+    <marker id="a122-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+  </defs>
+  <g class="t" style="font-size:12px">
+    <rect x="30" y="14" width="190" height="52" rx="10" class="caja"/><text x="125" y="36" text-anchor="middle" class="t-b">Terminal de Daniela</text><text x="125" y="54" text-anchor="middle" class="t-m">SSH desde 10.10.40.21</text>
+    <rect x="330" y="14" width="190" height="52" rx="10" class="c-enl"/><text x="425" y="36" text-anchor="middle" class="t-b">CORE-2</text><text x="425" y="54" text-anchor="middle">cliente TACACS+</text>
+    <rect x="630" y="14" width="190" height="52" rx="10" class="c-apl"/><text x="725" y="36" text-anchor="middle" class="t-b">tacacs-1</text><text x="725" y="54" text-anchor="middle">TCP 49</text>
+  </g>
+  <line x1="125" y1="66" x2="125" y2="670" class="vida"/><line x1="425" y1="66" x2="425" y2="670" class="vida"/><line x1="725" y1="66" x2="725" y2="670" class="vida"/>
+  <g class="t" style="font-size:12px">
+    <line x1="125" y1="96" x2="421" y2="96" class="ln" style="stroke-width:1.8" marker-end="url(#a122-n)"/><text x="135" y="90" class="t-m">abre SSH</text>
+    <line x1="425" y1="118" x2="721" y2="118" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a122-apl)"/><text x="445" y="112">① <tspan class="t-b">START</tspan> · terminal tty1</text>
+    <line x1="725" y1="146" x2="429" y2="146" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a122-apl)"/><text x="445" y="140">② REPLY <tspan class="t-b">GETUSER</tspan></text>
+    <line x1="425" y1="160" x2="129" y2="160" class="ln" style="stroke-width:1.6" marker-end="url(#a122-n)"/><text x="135" y="176" class="t-m">«Usuario:»</text>
+    <line x1="425" y1="196" x2="721" y2="196" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a122-apl)"/><text x="445" y="190">③ CONTINUE · daniela</text>
+    <line x1="725" y1="224" x2="429" y2="224" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a122-apl)"/><text x="445" y="218">④ REPLY <tspan class="t-b">GETPASS</tspan></text>
+    <line x1="425" y1="260" x2="721" y2="260" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a122-apl)"/><text x="445" y="254">⑤ CONTINUE · contraseña</text>
+    <line x1="725" y1="288" x2="429" y2="288" class="ln s-apl" style="stroke-width:3" marker-end="url(#a122-apl)"/><text x="445" y="282">⑥ REPLY <tspan class="t-b">PASS</tspan></text>
+
+    <line x1="425" y1="334" x2="721" y2="334" class="ln s-red" style="stroke-width:2.2" marker-end="url(#a122-red)"/><text x="445" y="328">⑦ REQUEST <tspan class="t-mono">service=shell</tspan></text>
+    <line x1="725" y1="360" x2="429" y2="360" class="ln s-red" style="stroke-width:2.2" marker-end="url(#a122-red)"/><text x="445" y="354">PASS_ADD <tspan class="t-mono">priv-lvl=7</tspan></text>
+
+    <line x1="125" y1="400" x2="421" y2="400" class="ln" style="stroke-width:1.6" marker-end="url(#a122-n)"/><text x="135" y="394" class="t-mono">show ip route summary</text>
+    <line x1="425" y1="420" x2="721" y2="420" class="ln s-red" style="stroke-width:2.2" marker-end="url(#a122-red)"/><text x="445" y="414">⑧ REQUEST <tspan class="t-mono">cmd=show</tspan> …</text>
+    <line x1="725" y1="446" x2="429" y2="446" class="ln s-red" style="stroke-width:2.2" marker-end="url(#a122-red)"/><text x="445" y="440"><tspan class="t-b">PASS_ADD</tspan>: se ejecuta</text>
+
+    <line x1="125" y1="486" x2="421" y2="486" class="ln" style="stroke-width:1.6" marker-end="url(#a122-n)"/><text x="135" y="480" class="t-mono">configure terminal</text>
+    <line x1="425" y1="506" x2="721" y2="506" class="ln s-red" style="stroke-width:2.2" marker-end="url(#a122-red)"/><text x="445" y="500">⑨ REQUEST <tspan class="t-mono">cmd=configure</tspan> …</text>
+    <line x1="725" y1="532" x2="429" y2="532" class="ln" style="stroke-width:2.4;stroke:var(--warm)" marker-end="url(#a122-n)"/><text x="445" y="526" class="k-warm t-b">FAIL</text>
+    <line x1="425" y1="548" x2="129" y2="548" class="ln" style="stroke-width:1.6;stroke:var(--warm)" marker-end="url(#a122-n)"/><text x="135" y="564" class="k-warm">«comando no autorizado»</text>
+
+    <line x1="425" y1="604" x2="721" y2="604" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#a122-tra)"/><text x="445" y="598">⑩ REQUEST <tspan class="t-b">START</tspan> (al entrar) y <tspan class="t-b">STOP</tspan> por comando</text>
+    <line x1="725" y1="630" x2="429" y2="630" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#a122-tra)"/><text x="445" y="624">REPLY SUCCESS: anotado</text>
+  </g>
+  <g class="t t-xs t-b">
+    <path d="M860 106v190" class="ln s-apl" style="stroke-width:3"/><text x="872" y="196" class="k-apl">AUTENTICACIÓN</text><text x="872" y="210" class="t-m">tipo 1 · 3 idas</text><text x="872" y="224" class="t-m">y vueltas</text>
+    <path d="M860 322v222" class="ln s-red" style="stroke-width:3"/><text x="872" y="420" class="k-red">AUTORIZACIÓN</text><text x="872" y="434" class="t-m">tipo 2 · una por</text><text x="872" y="448" class="t-m">cada comando</text>
+    <path d="M860 592v46" class="ln s-tra" style="stroke-width:3"/><text x="872" y="610" class="k-tra">CONTABILIDAD</text><text x="872" y="624" class="t-m">tipo 3</text>
+  </g>
+  <text x="490" y="690" text-anchor="middle" class="t t-m" style="font-size:12px">Tres conversaciones separadas, cada una con su propio identificador de sesión. Gris: lo que ve Daniela en su terminal.</text>
+</svg></div><figcaption><b>Una sesión de TACACS+ en <code>CORE-2</code>.</b> Tres participantes: la terminal de Daniela (SSH), el router <code>CORE-2</code> y <code>tacacs-1</code>; el tiempo corre hacia abajo. En la autenticación, ① START, ② REPLY GETUSER, ③ CONTINUE con el usuario, ④ REPLY GETPASS, ⑤ CONTINUE con la contraseña y ⑥ REPLY PASS. En la autorización de la consola, ⑦ REQUEST con <code>service=shell</code> y su RESPONSE PASS_ADD con <code>priv-lvl=7</code>. Luego, por cada comando que escribe Daniela: ⑧ REQUEST con <code>cmd=show</code> y PASS_ADD, el comando se ejecuta; ⑨ REQUEST con <code>cmd=configure</code> y FAIL, el router muestra «comando no autorizado». En la contabilidad, ⑩ REQUEST START al entrar, un STOP por cada comando ejecutado y otro al salir. A la derecha, las tres conversaciones con sus colores.</figcaption></figure><div class="prose"><p>Cada paquete TACACS+ empieza con una <b>cabecera</b> de 12 bytes que dice la versión, el tipo (1, 2 o 3), el número de secuencia dentro de la conversación (el primer paquete es el 1, la respuesta el 2, y así), unas banderas, un <b>identificador de sesión</b> de 4 bytes elegido al azar y el largo del cuerpo. El cuerpo, con los datos, va «cifrado»; las comillas tienen razón de ser, y se explican más abajo.</p></div></section>
+<section><h2>Autorizar comando por comando</h2><div class="prose"><p>Lo que hace a TACACS+ indispensable en un NOC es la <b>autorización por comando</b> (<i>command authorization</i>). Cuando está activa, el router no ejecuta nada sin preguntar. Cada línea que la persona escribe se convierte en un REQUEST de autorización con <b>pares atributo-valor</b> (<i>attribute-value pairs</i>, AV) que describen el comando: <code>service=shell</code>, <code>cmd=show</code>, <code>cmd-arg=ip</code>, <code>cmd-arg=route</code>. El servidor compara con la política y contesta en milisegundos. Si contesta FAIL, el router muestra un mensaje y el comando no se ejecuta.</p><p>En Fibra Ejemplo, Irene y Beatriz escribieron la política por roles, a partir de lo que cada persona necesita para su trabajo:</p><div class="tbl"><table><thead><tr><th>Rol</th><th>Quién</th><th>Qué puede escribir</th><th>En qué equipos</th></tr></thead><tbody><tr><td>Técnico de campo</td><td>Jorge, Marta, Raúl</td><td>Solo comandos de lectura (<code>show</code>), <code>ping</code> y <code>traceroute</code></td><td>Las OLT de su zona</td></tr><tr><td>Operadora del NOC</td><td>Daniela</td><td>Lectura, <code>ping</code>, <code>traceroute</code> y limpiar contadores (<code>clear counters</code>); <b>no</b> entra al modo de configuración</td><td>Todos</td></tr><tr><td>Ingeniero de guardia</td><td>Rodrigo</td><td>Además, configurar rutas e interfaces; ni reiniciar el equipo ni borrar la configuración</td><td>Todos</td></tr><tr><td>Jefa de turno</td><td>Beatriz</td><td>Casi todo, incluido reiniciar un equipo</td><td>Todos</td></tr><tr><td>Nadie</td><td>—</td><td>Borrar la configuración guardada (<code>write erase</code>, <code>erase startup-config</code>)</td><td>Ninguno: se hace en el laboratorio</td></tr></tbody></table></div><p>Las reglas suelen escribirse como <b>expresiones regulares</b> (<i>regular expressions</i>), patrones de texto: «permitir <code>show .*</code>», «negar <code>.*erase.*</code>». El orden importa, y la regla por omisión también: en Fibra Ejemplo, lo que no está permitido explícitamente está negado.</p><p>Hay un detalle del lenguaje de los equipos que conviene conocer. Muchos routers tienen <b>niveles de privilegio</b> (<i>privilege levels</i>) del 0 al 15: el 1 permite mirar y el 15, todo. TACACS+ puede asignar un nivel al entrar (con el atributo <code>priv-lvl</code>), y para algunas organizaciones eso alcanza. Pero los niveles son gruesos: no distinguen entre «apagar el puerto de un cliente» y «apagar el enlace con el núcleo». La autorización por comando sí.</p><p>Escribe tú la política y ponla a prueba.</p></div><div class="lab" id="12-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Escribe la política</h3></div><p class="hint">Define qué puede hacer cada rol del NOC de Fibra Ejemplo marcando categorías de comandos, elige una persona y un equipo y escribe comandos como si fueras ella. Mira cuáles acepta <code>tacacs-1</code>, cuáles rechaza, con qué regla, y qué línea queda en la contabilidad.</p><style>
+[id="12-lab-1"] .a12a-mat{border-collapse:collapse;width:100%;font-size:.86rem;min-width:520px}
+[id="12-lab-1"] .a12a-mat th,[id="12-lab-1"] .a12a-mat td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+[id="12-lab-1"] .a12a-mat th:first-child,[id="12-lab-1"] .a12a-mat td:first-child{text-align:left}
+[id="12-lab-1"] .a12a-mat code{font-size:.78rem}
+[id="12-lab-1"] .a12a-mat tr.fijo td{color:var(--muted)}
+[id="12-lab-1"] .a12a-fila{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}
+[id="12-lab-1"] .a12a-fila input[type=text]{font:500 .92rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);min-width:220px;flex:1}
+[id="12-lab-1"] .a12a-pre{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+[id="12-lab-1"] .a12a-pre button{font:500 .78rem var(--f-mono);padding:3px 8px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);cursor:pointer}
+[id="12-lab-1"] .a12a-log{margin:8px 0 0;max-height:220px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--paper);border:1px solid var(--line);font:500 .74rem/1.5 var(--f-mono);white-space:pre;color:var(--ink)}
+[id="12-lab-1"] .a12a-log .no{color:var(--warm)}
+[id="12-lab-1"] .a12a-log .si{color:var(--good)}
+[id="12-lab-1"] .a12a-sem{display:inline-block;min-width:76px;text-align:center;padding:2px 8px;border-radius:5px;font:700 .8rem var(--f-display);margin-right:6px}
+[id="12-lab-1"] .a12a-sem.pass{background:var(--good-soft);color:var(--good)}
+[id="12-lab-1"] .a12a-sem.fail{background:var(--warm-soft);color:var(--warm)}
+</style>
+<div style="overflow-x:auto"><table class="a12a-mat" id="a12a-mat"></table></div>
+<div class="a12a-fila">
+  <label class="ctl" style="flex:0 0 auto">Persona
+    <select id="a12a-per">
+      <option value="jorge">Jorge (técnico de campo)</option>
+      <option value="daniela">Daniela (operadora del NOC)</option>
+      <option value="rodrigo">Rodrigo (ingeniero de guardia)</option>
+      <option value="beatriz">Beatriz (jefa de turno)</option>
+    </select></label>
+  <label class="ctl" style="flex:0 0 auto">Equipo
+    <select id="a12a-eq">
+      <option>OLT-NORTE-1</option><option>OLT-SUR-1</option><option>AGR-NORTE-1</option><option>CORE-1</option>
+    </select></label>
+  <input type="text" id="a12a-cmd" value="show interface gpon 0/5/3" aria-label="Comando a escribir en el equipo" spellcheck="false">
+  <button type="button" id="a12a-env" class="primary">Escribir comando</button>
+</div>
+<div class="a12a-pre" id="a12a-pre"></div>
+<div class="readout texto" id="a12a-out" aria-live="polite"></div>
+<pre class="a12a-log" id="a12a-log" tabindex="0" aria-label="Contabilidad de tacacs-1"></pre>
+<p class="hint">Simplificado: un servidor real compara con expresiones regulares y puede tener reglas por grupo de equipos y por horario. Jorge trabaja en la zona de la central Norte, así que su rol solo alcanza a las OLT de esa central.</p></div></section>
+<section><h2>La contabilidad de comandos: quién escribió qué, en qué equipo y a qué hora</h2><div class="prose"><p>Con la contabilidad activa, el router manda un REQUEST de contabilidad al servidor por cada evento: un <b>START</b> cuando alguien entra, un <b>STOP</b> cuando sale y, si se pidió, un STOP por cada comando ejecutado, con el texto completo del comando. Cada registro lleva el usuario, el equipo, la terminal, la dirección de origen, un identificador de tarea (<code>task_id</code>) que une el inicio y el fin, y las horas. Los equipos pueden mandar también un <b>WATCHDOG</b>, un aviso periódico de que la sesión sigue abierta.</p><p>Así se ven, en el registro de <code>tacacs-1</code>, unas líneas de la madrugada del miércoles (simplificadas):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">2026-11-25 02:41:07  CORE-2       daniela  tty1  10.10.40.34  start  task_id=4410  service=shell</span>
+<span class="ln">2026-11-25 02:41:22  CORE-2       daniela  tty1  10.10.40.34  stop   task_id=4411  cmd=show ip route summary</span>
+<span class="ln">2026-11-25 02:58:40  OLT-NORTE-1  jorge    tty3  10.10.40.33  stop   task_id=4412  cmd=show interface gpon 0/5/3</span>
+<span class="ln">2026-11-25 02:59:03  OLT-NORTE-1  jorge    tty3  10.10.40.33  stop   task_id=4398  service=shell  elapsed_time=1103</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La contabilidad es <b>evidencia</b>. Para que valga como tal tiene que cumplir lo mismo que la contabilidad de RADIUS del <a href="06-contar-y-cambiar.html">capítulo 6</a>: la hora de todos los equipos sincronizada por NTP, un plazo de guarda definido, una copia en un sistema que los administradores de red no puedan editar (el <b>SIEM</b>, <i>Security Information and Event Management</i>, el sistema de gestión de eventos de seguridad, es el lugar habitual) y la regla de que nadie puede borrar sus propias líneas.</p><p>Un aviso importante: la contabilidad solo registra lo que pasa por el router con TACACS+ activo. Lo que se cambia por otros caminos, como una API o un sistema de automatización con su propia cuenta, deja huella en otro lado. El curso <a href="https://aaramirez.github.io/gestores-de-olt/temario.html" target="_blank" rel="noopener">«Gestores de OLT»</a> cuenta cómo se juntan los dos registros para que cada cambio tenga dueño.</p><p>Ahora ponte en el lugar de Beatriz el miércoles a las 8:00.</p></div><div class="lab" id="12-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>¿Quién cambió esto?</h3></div><p class="hint">El router <code>AGR-NORTE-1</code> de Fibra Ejemplo perdió la ruta hacia la red <code>10.30.0.0/16</code> a las 3:07 de la mañana. Tienes la contabilidad de TACACS+ de toda la noche, con cientos de líneas de varios equipos y personas. Filtra por equipo, por persona, por hora y por texto, y encuentra el comando, la persona y la terminal.</p><style>
+[id="12-lab-2"] .a12b-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 12px;margin:6px 0 10px}
+[id="12-lab-2"] .a12b-f label{display:flex;flex-direction:column;gap:3px;font:600 .78rem var(--f-display);color:var(--muted)}
+[id="12-lab-2"] .a12b-f input,[id="12-lab-2"] .a12b-f select{font:500 .9rem var(--f-mono);padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+[id="12-lab-2"] .a12b-tl{display:block;width:100%;min-width:520px;height:auto;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="12-lab-2"] .a12b-tab{border-collapse:collapse;width:100%;min-width:620px;font:500 .76rem/1.35 var(--f-mono)}
+[id="12-lab-2"] .a12b-tab th{font:600 .74rem var(--f-display);color:var(--muted);text-align:left;border-bottom:1px solid var(--line);padding:4px 6px}
+[id="12-lab-2"] .a12b-tab td{border-bottom:1px solid var(--grid);padding:3px 6px;color:var(--ink);white-space:nowrap}
+[id="12-lab-2"] .a12b-tab tr.sel td{background:var(--accent-soft)}
+[id="12-lab-2"] .a12b-tab button{font:600 .72rem var(--f-display);padding:2px 7px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);cursor:pointer}
+[id="12-lab-2"] .a12b-caja{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+</style>
+<div class="a12b-f">
+  <label>Equipo<select id="a12b-eq"><option value="">todos</option></select></label>
+  <label>Persona o cuenta<select id="a12b-us"><option value="">todas</option></select></label>
+  <label>Desde<input type="time" id="a12b-de" value="00:00" step="60"></label>
+  <label>Hasta<input type="time" id="a12b-ha" value="06:00" step="60"></label>
+  <label>Texto en el comando<input type="text" id="a12b-tx" placeholder="por ejemplo: route" spellcheck="false"></label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg class="a12b-tl" id="a12b-svg" viewBox="0 0 640 90" role="img" aria-label="Línea de tiempo de la noche: cada marca es un comando registrado que pasa los filtros; la línea naranja es la hora en que se perdió la ruta"></svg></div>
+<div class="readout texto" id="a12b-out" aria-live="polite"></div>
+<div class="a12b-caja" style="overflow-x:auto"><table class="a12b-tab" id="a12b-tab"></table></div>
+<p class="hint">Registro simulado de la madrugada del miércoles 25 de noviembre de 2026. La cuenta <code>svc-respaldos</code> es la del sistema que copia las configuraciones cada noche.</p></div></section>
+<section><h2>El cifrado de TACACS+ y su debilidad, y TACACS+ sobre TLS 1.3</h2><div class="prose"><p>TACACS+ tiene una ventaja sobre RADIUS que se repite en todos los manuales: <b>cifra el cuerpo entero</b> del paquete, no solo la contraseña. Eso es cierto a medias, y la <a href="https://www.rfc-editor.org/rfc/rfc8907" target="_blank" rel="noopener">RFC 8907</a> lo dice con honestidad: no lo llama cifrado, lo llama <b>ofuscación</b> (<i>obfuscation</i>), y advierte que no es seguro.</p><p>Funciona así. El equipo y el servidor comparten una <b>clave</b> secreta, como el secreto de RADIUS. Con el identificador de sesión, la clave, la versión y el número de secuencia, calculan un MD5; luego otro MD5 con lo mismo más el resultado anterior, y así hasta tener tantos bytes como el cuerpo. Esa tira de bytes, el <b>relleno</b> (<i>pad</i>), se combina byte a byte con el cuerpo mediante un <b>o exclusivo</b> (<i>XOR</i>). Del otro lado, el mismo cálculo deshace la operación.</p></div><figure class="fig fig-esquema" id="12-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:760px" role="img" aria-label="El paquete TACACS+ por dentro. Arriba, el paquete clásico por TCP 49: la cabecera de 12 bytes en claro con versión, tipo, secuencia, banderas, identificador de sesión y largo, y el cuerpo ofuscado. En el medio, cómo se fabrica el relleno: MD5 del identificador de sesión, la clave, la versión y la secuencia; luego MD5 de lo mismo más el resultado anterior, encadenados, y el XOR con el cuerpo. En naranja, tres debilidades: la clave es la misma en muchos equipos, no hay firma que detecte cambios y con un paquete capturado se pueden probar claves fuera de línea. Abajo, TACACS+ sobre TLS 1.3 por el puerto 300: el mismo paquete con la bandera sin ofuscar dentro de un túnel TLS con certificados en los dos lados">
+  <defs>
+    <marker id="a123-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <text x="20" y="30" class="t t-b">El paquete clásico, por TCP 49</text>
+  <g class="t" style="font-size:12px">
+    <rect x="20" y="44" width="70" height="50" rx="6" class="c-tra"/><text x="55" y="64" text-anchor="middle" class="t-b">versión</text><text x="55" y="82" text-anchor="middle">1 byte</text>
+    <rect x="94" y="44" width="62" height="50" rx="6" class="c-tra"/><text x="125" y="64" text-anchor="middle" class="t-b">tipo</text><text x="125" y="82" text-anchor="middle">1, 2 o 3</text>
+    <rect x="160" y="44" width="70" height="50" rx="6" class="c-tra"/><text x="195" y="64" text-anchor="middle" class="t-b">secuencia</text><text x="195" y="82" text-anchor="middle">1 byte</text>
+    <rect x="234" y="44" width="70" height="50" rx="6" class="c-tra"/><text x="269" y="64" text-anchor="middle" class="t-b">banderas</text><text x="269" y="82" text-anchor="middle">1 byte</text>
+    <rect x="308" y="44" width="130" height="50" rx="6" class="c-tra"/><text x="373" y="64" text-anchor="middle" class="t-b">id de sesión</text><text x="373" y="82" text-anchor="middle">4 bytes al azar</text>
+    <rect x="442" y="44" width="90" height="50" rx="6" class="c-tra"/><text x="487" y="64" text-anchor="middle" class="t-b">largo</text><text x="487" y="82" text-anchor="middle">4 bytes</text>
+    <rect x="540" y="44" width="400" height="50" rx="6" class="caja" style="stroke:var(--warm);stroke-width:1.6"/><text x="740" y="64" text-anchor="middle" class="t-b">cuerpo ofuscado</text><text x="740" y="82" text-anchor="middle">usuario, contraseña, comando, atributos…</text>
+    <text x="276" y="112" text-anchor="middle" class="t-m">cabecera: 12 bytes en claro</text>
+  </g>
+
+  <text x="20" y="152" class="t t-b">Cómo se fabrica el relleno (RFC 8907)</text>
+  <g class="t" style="font-size:12px">
+    <rect x="20" y="166" width="300" height="56" rx="8" class="caja"/><text x="34" y="188" class="t-mono" style="font-size:11px">MD5(id de sesión + clave +</text><text x="34" y="206" class="t-mono" style="font-size:11px">     versión + secuencia)</text>
+    <rect x="360" y="166" width="300" height="56" rx="8" class="caja"/><text x="374" y="188" class="t-mono" style="font-size:11px">MD5(lo mismo + el MD5</text><text x="374" y="206" class="t-mono" style="font-size:11px">     anterior) … y así</text>
+    <line x1="320" y1="194" x2="358" y2="194" class="ln" marker-end="url(#a123-fl)"/>
+    <rect x="700" y="166" width="240" height="56" rx="8" class="c-tra"/><text x="714" y="188" class="t-b">relleno</text><text x="714" y="206">tan largo como el cuerpo</text>
+    <line x1="660" y1="194" x2="698" y2="194" class="ln" marker-end="url(#a123-fl)"/>
+    <text x="480" y="252" text-anchor="middle" class="t-b">cuerpo en claro  XOR  relleno  =  cuerpo ofuscado</text>
+  </g>
+
+  <rect x="20" y="272" width="920" height="96" rx="12" class="caja" style="stroke:var(--warm);stroke-width:1.6"/>
+  <g class="t" style="font-size:12px">
+    <text x="36" y="296" class="t-b k-warm">Tres debilidades</text>
+    <text x="36" y="318">1. La misma clave suele estar en muchos equipos: descubrir una abre todos.</text>
+    <text x="36" y="338">2. No hay firma: cambiar un bit del cuerpo cambia el mismo bit del original, y nadie lo detecta.</text>
+    <text x="36" y="358">3. Con un paquete capturado se prueban claves fuera de línea hasta que el cuerpo «cuadra».</text>
+  </g>
+
+  <text x="20" y="408" class="t t-b">TACACS+ sobre TLS 1.3 (RFC 9887), por TCP 300</text>
+  <rect x="20" y="422" width="920" height="110" rx="12" class="c-enl"/>
+  <g class="t" style="font-size:12px">
+    <text x="36" y="444" class="t-b k-enl">Túnel TLS 1.3 con certificados en los dos lados (el equipo y tacacs-1 se comprueban mutuamente)</text>
+    <rect x="36" y="456" width="300" height="56" rx="8" class="c-tra"/><text x="50" y="478" class="t-b">la misma cabecera</text><text x="50" y="496">bandera «sin ofuscar» prendida</text>
+    <rect x="350" y="456" width="574" height="56" rx="8" class="caja"/><text x="364" y="478" class="t-b">el cuerpo sin ofuscar</text><text x="364" y="496">lo protege TLS: cifrado y con integridad; sin vuelta atrás a TCP 49</text>
+  </g>
+</svg></div><figcaption><b>El paquete TACACS+ por dentro, ayer y hoy.</b> Arriba, el paquete clásico por TCP 49: la cabecera de 12 bytes en claro (versión, tipo, secuencia, banderas, identificador de sesión y largo) y el cuerpo ofuscado. Debajo, cómo se fabrica el relleno: MD5 del identificador de sesión, la clave, la versión y la secuencia; luego MD5 de lo mismo más el resultado anterior, encadenados, y el XOR con el cuerpo. En naranja, las tres debilidades: la clave es la misma en muchos equipos, no hay firma que detecte un cambio y quien capture un paquete puede probar claves en su computadora. Abajo, el paquete con TACACS+ sobre TLS 1.3 por el puerto 300: el mismo paquete con la bandera «sin ofuscar» prendida, dentro de un túnel TLS con certificados en los dos lados.</figcaption></figure><div class="prose"><p>Las debilidades son tres, y se parecen a las de RADIUS del <a href="05-el-secreto-compartido.html">capítulo 5</a>:</p><ul><li><b>La cabecera va en claro</b>, con el tipo de paquete y el identificador de sesión. Un espía sabe qué clase de conversación es y la puede seguir.</li><li><b>No hay firma.</b> El XOR no detecta cambios: un atacante en el camino que cambie un bit del cuerpo cambia el mismo bit del texto original, y nadie se entera. Conociendo la estructura del mensaje, puede convertir un FAIL en un PASS sin saber la clave.</li><li><b>La clave se puede adivinar fuera de línea.</b> El cuerpo tiene una estructura conocida: los primeros bytes dicen qué acción es y cuánto miden el usuario, el puerto y la contraseña. Quien capture un solo paquete puede probar claves de un diccionario en su computadora hasta que el resultado «tenga sentido». Y como muchas organizaciones usan la misma clave en todos sus equipos, una clave descubierta abre todo.</li></ul></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Ofusca y rompe un paquete TACACS+ en tu computadora</h3></div><p>Vas a guardar este programa de Python como <code>tacacs_ofuscado.py</code> y a correrlo. Arma el primer paquete de una autenticación (un START con usuario y contraseña, como lo manda un router), lo ofusca como dice la <a href="https://www.rfc-editor.org/rfc/rfc8907" target="_blank" rel="noopener">RFC 8907</a> con una clave de laboratorio corta y después hace de espía: prueba claves de un diccionario sobre el paquete capturado hasta encontrar la que «tiene sentido». No usa la red: todo pasa dentro del programa. Necesitas Python 3.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln"># TACACS+ ofuscado con MD5 (RFC 8907, sección 4.5). Todo es de laboratorio y corre solo en tu computadora.</span>
+<span class="ln">import hashlib, os, struct</span>
+<span class="ln"></span>
+<span class="ln">def relleno(session_id, clave, version, seq, n):</span>
+<span class="ln">    sale, previo = b"", b""</span>
+<span class="ln">    while len(sale) &lt; n:</span>
+<span class="ln">        previo = hashlib.md5(struct.pack("!I", session_id) + clave + bytes([version, seq]) + previo).digest()</span>
+<span class="ln">        sale += previo</span>
+<span class="ln">    return sale[:n]</span>
+<span class="ln"></span>
+<span class="ln">def ofuscar(cuerpo, session_id, clave, version, seq):</span>
+<span class="ln">    return bytes(a ^ b for a, b in zip(cuerpo, relleno(session_id, clave, version, seq, len(cuerpo))))</span>
+<span class="ln"></span>
+<span class="ln"># 1. El router arma un START de autenticación PAP para la usuaria daniela</span>
+<span class="ln">usuario, puerto, remoto, clave_usuario = b"daniela", b"tty1", b"10.10.40.34", b"Turno-Noche-7"</span>
+<span class="ln">cuerpo = struct.pack("!BBBBBBBB", 1, 1, 2, 1, len(usuario), len(puerto), len(remoto), len(clave_usuario))</span>
+<span class="ln">cuerpo += usuario + puerto + remoto + clave_usuario</span>
+<span class="ln">session_id, version, seq = struct.unpack("!I", os.urandom(4))[0], 0xC1, 1</span>
+<span class="ln">secreto = b"noc2024"                      # clave compartida de laboratorio, corta a propósito</span>
+<span class="ln">cabecera = struct.pack("!BBBBII", version, 1, seq, 0, session_id, len(cuerpo))</span>
+<span class="ln">paquete = cabecera + ofuscar(cuerpo, session_id, secreto, version, seq)</span>
+<span class="ln">print("Lo que viaja por TCP 49:", paquete.hex())</span>
+<span class="ln"></span>
+<span class="ln"># 2. Un espía con el paquete capturado prueba claves de un diccionario</span>
+<span class="ln">v, t, s, f, sid, largo = struct.unpack("!BBBBII", paquete[:12])</span>
+<span class="ln">diccionario = [b"cisco", b"tacacs", b"secreto", b"admin123", b"noc2023", b"noc2024", b"fibra"]</span>
+<span class="ln">for intento in diccionario:</span>
+<span class="ln">    claro = ofuscar(paquete[12:], sid, intento, v, s)</span>
+<span class="ln">    accion, _, tipo, _, lu, lp, lr, ld = struct.unpack("!BBBBBBBB", claro[:8])</span>
+<span class="ln">    if accion in (1, 2, 3, 4) and 8 + lu + lp + lr + ld == largo:</span>
+<span class="ln">        print("Clave encontrada:", intento.decode())</span>
+<span class="ln">        datos = claro[8:]</span>
+<span class="ln">        print("Usuario:", datos[:lu].decode(), "| contraseña:", datos[lu + lp + lr:].decode())</span>
+<span class="ln">        break</span>
+<span class="ln">    print("Probé", intento.decode(), "y no cuadra")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 35 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python tacacs_ofuscado.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 tacacs_ofuscado.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el programa y mira la línea «Lo que viaja por TCP 49»: los primeros 24 caracteres hexadecimales son la cabecera, legible; el resto es el cuerpo ofuscado.</span></li><li><span>Mira cuántas claves prueba el espía antes de acertar y qué recupera.</span></li><li><span>Cambia <code>secreto</code> por una cadena larga y al azar (por ejemplo, de 30 caracteres) y vuelve a correrlo.</span></li></ol><p><b>Qué observar:</b> la cabecera empieza con <code>c10101</code>: versión, tipo 1 (autenticación) y secuencia 1, en claro. El espía no necesita romper MD5: le basta con que el cuerpo descifrado «cuadre» (una acción válida y largos que suman el total) para reconocer la clave correcta, y con ella lee el usuario y la contraseña de Daniela. Con una clave larga y al azar, el diccionario no la encuentra; pero las otras dos debilidades siguen ahí, y por eso la corrección de fondo no es una clave mejor, sino TLS. Las claves y contraseñas del programa son de laboratorio.</p></div><div class="prose"><p>La corrección llegó en diciembre de 2025: la <b><a href="https://www.rfc-editor.org/rfc/rfc9887" target="_blank" rel="noopener">RFC 9887</a></b>, <i>TACACS+ over TLS 1.3</i>, que es una norma propuesta del IETF y actualiza la <a href="https://www.rfc-editor.org/rfc/rfc8907" target="_blank" rel="noopener">RFC 8907</a>. Sus reglas son estrictas, y conviene conocerlas:</p><ul><li>TACACS+ viaja dentro de <b>TLS 1.3</b> como mínimo, en el <b>puerto TCP 300</b> (servicio <code>tacacss</code>), distinto del 49.</li><li>La <b>autenticación mutua con certificados es obligatoria</b>: el equipo comprueba el certificado del servidor y el servidor, el del equipo. Las claves previamente compartidas son opcionales.</li><li>Con TLS, <b>la ofuscación no se usa</b>: el equipo prende la bandera de «sin ofuscar» en cada paquete, y un servidor que reciba un paquete ofuscado dentro de TLS corta la sesión.</li><li>El servidor TLS no acepta conexiones sin TLS en ese puerto, y un equipo <b>no debe volver a TCP 49</b> si TLS falla, para que un atacante no pueda forzar la versión vieja.</li></ul><p>Para Fibra Ejemplo, la migración es un plan de varios años: los equipos nuevos deben soportar la <a href="https://www.rfc-editor.org/rfc/rfc9887" target="_blank" rel="noopener">RFC 9887</a> en su compra; mientras tanto, la red de gestión queda separada de todo lo demás, cada equipo con una clave distinta y larga, y <code>tacacs-1</code> y <code>tacacs-2</code> aceptan TCP 49 solo desde las direcciones de los equipos registrados.</p></div></section>
+<section><h2>RADIUS o TACACS+ para administrar equipos</h2><div class="prose"><p>Muchos equipos de red aceptan los dos protocolos para su consola, y algunas organizaciones administran todo con RADIUS para tener un solo servidor. El servidor de ejemplo de este curso, de hecho, deja entrar al router <code>router-lab-1</code> por RADIUS, con un atributo de la marca W que dice su rol. ¿Qué se gana y qué se pierde?</p><div class="tbl"><table><thead><tr><th></th><th>RADIUS</th><th>TACACS+</th></tr></thead><tbody><tr><td>Transporte</td><td>UDP 1812 y 1813, con reintentos</td><td>TCP 49 (o TLS en el 300)</td></tr><tr><td>Qué protege</td><td>Solo la contraseña (más la firma de los paquetes)</td><td>El cuerpo entero, ofuscado (o todo, con TLS)</td></tr><tr><td>Preguntas</td><td>Autenticación y autorización juntas</td><td>Las tres separadas</td></tr><tr><td>Autorización por comando</td><td>No: un rol o un nivel al entrar, con atributos</td><td>Sí: cada comando se pregunta</td></tr><tr><td>Contabilidad de comandos</td><td>Limitada, según el fabricante</td><td>Sí, cada comando con su texto</td></tr><tr><td>Uso típico</td><td>El acceso a la red: Wi-Fi, switches, VPN, banda ancha</td><td>La administración de los equipos de red</td></tr></tbody></table></div><p>La regla práctica que sigue Fibra Ejemplo: <b>RADIUS para que las personas y los equipos entren a la red; TACACS+ para que el personal técnico administre la red.</b> Para un equipo que solo habla RADIUS, se usa RADIUS con roles gruesos y se compensa con más registros en el propio equipo.</p></div></section>
+<section><h2>La cuenta local de emergencia</h2><div class="prose"><p>Si todo depende de <code>tacacs-1</code> y <code>tacacs-2</code>, ¿qué pasa cuando los dos están caídos, o cuando la red de gestión se cortó justo en el enlace que lleva a ellos? Precisamente en ese momento alguien necesita entrar a un router para arreglarlo. Por eso cada equipo conserva una <b>cuenta local de emergencia</b> (<i>break-glass account</i>, la de «rompa el vidrio»), y el orden en que el equipo prueba los métodos importa mucho:</p><ol class="steps"><li><span>Primero, <code>tacacs-1</code>. Si contesta, <b>su respuesta es final</b>: si dice FAIL, la persona no entra, y el equipo <b>no</b> prueba la cuenta local.</span></li><li><span>Si <code>tacacs-1</code> no contesta en unos segundos, prueba <code>tacacs-2</code>.</span></li><li><span>Solo si ninguno contesta, el equipo acepta la cuenta local.</span></li></ol><p>El punto 1 es el que más se configura mal: un equipo que prueba la cuenta local también cuando el servidor dice que no le regala la puerta a quien conozca la clave de emergencia. Y la cuenta de emergencia tiene sus propias reglas: una contraseña larga y distinta en cada equipo, guardada en un <b>gestor de secretos</b> (<i>vault</i>) o en un sobre cerrado, que se cambia después de cada uso; una alarma en el NOC cada vez que alguien entra con ella; y una revisión al día siguiente de qué se hizo, porque mientras el servidor está caído no hay contabilidad central.</p></div><figure class="fig fig-esquema" id="12-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 480" style="min-width:760px" role="img" aria-label="Cuándo vale la cuenta de emergencia. Un árbol que empieza con alguien que entra a CORE-2. Primera pregunta: contesta tacacs-1. Si contesta PASS, entra con su cuenta; si contesta FAIL, no entra y no se prueba la cuenta local. Si no contesta, segunda pregunta: contesta tacacs-2, con las mismas dos salidas. Si tampoco contesta, se usa la cuenta local de emergencia: entra con la clave del sobre, suena una alarma en el NOC y al día siguiente se cambia la clave y se revisa lo que se hizo">
+  <defs>
+    <marker id="a124-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <g class="t" style="font-size:12px">
+    <rect x="20" y="40" width="190" height="50" rx="10" class="caja"/><text x="115" y="62" text-anchor="middle" class="t-b">Alguien entra a CORE-2</text><text x="115" y="80" text-anchor="middle" class="t-m">por SSH o por consola</text>
+    <rect x="270" y="40" width="190" height="50" rx="25" class="c-apl"/><text x="365" y="70" text-anchor="middle" class="t-b">¿Contesta tacacs-1?</text>
+    <line x1="210" y1="65" x2="268" y2="65" class="ln" marker-end="url(#a124-fl)"/>
+
+    <rect x="560" y="20" width="170" height="40" rx="8" class="caja" style="stroke:var(--good);stroke-width:1.8"/><text x="645" y="45" text-anchor="middle" class="t-b" style="fill:var(--good)">PASS: entra</text>
+    <rect x="560" y="72" width="380" height="54" rx="8" class="caja" style="stroke:var(--warm);stroke-width:1.8"/><text x="574" y="94" class="t-b k-warm">FAIL: no entra</text><text x="574" y="112">y no se prueba la cuenta local: la respuesta es final</text>
+    <path d="M460 56 C500 40 520 40 558 40" class="ln" marker-end="url(#a124-fl)"/><text x="486" y="34" class="t-m">sí</text>
+    <path d="M460 74 C500 92 520 98 558 98" class="ln" marker-end="url(#a124-fl)"/>
+
+    <rect x="270" y="190" width="190" height="50" rx="25" class="c-apl"/><text x="365" y="220" text-anchor="middle" class="t-b">¿Contesta tacacs-2?</text>
+    <line x1="365" y1="90" x2="365" y2="188" class="ln" marker-end="url(#a124-fl)"/><text x="376" y="150" class="t-m">no contesta en unos segundos</text>
+    <rect x="560" y="170" width="170" height="40" rx="8" class="caja" style="stroke:var(--good);stroke-width:1.8"/><text x="645" y="195" text-anchor="middle" class="t-b" style="fill:var(--good)">PASS: entra</text>
+    <rect x="560" y="222" width="380" height="40" rx="8" class="caja" style="stroke:var(--warm);stroke-width:1.8"/><text x="574" y="247" class="t-b k-warm">FAIL: no entra (tampoco con la local)</text>
+    <path d="M460 206 C500 190 520 190 558 190" class="ln" marker-end="url(#a124-fl)"/>
+    <path d="M460 224 C500 240 520 242 558 242" class="ln" marker-end="url(#a124-fl)"/>
+
+    <rect x="200" y="330" width="740" height="120" rx="12" class="caja" style="stroke-dasharray:6 4;stroke-width:1.6"/>
+    <line x1="365" y1="240" x2="365" y2="328" class="ln" marker-end="url(#a124-fl)"/><text x="376" y="292" class="t-m">ninguno contesta</text>
+    <text x="216" y="356" class="t-b">Cuenta local de emergencia («rompa el vidrio»)</text>
+    <text x="216" y="378">· la clave está en un gestor de secretos o en un sobre cerrado, distinta en cada equipo</text>
+    <text x="216" y="398">· al usarla suena una alarma en el NOC: no hay contabilidad central mientras dure</text>
+    <text x="216" y="418">· al día siguiente se cambia la clave y se revisa todo lo que se hizo</text>
+    <text x="216" y="438" class="t-m">El orden equivocado (la local primero) es un error de plantilla común: se prueba con una cuenta rechazada.</text>
+  </g>
+</svg></div><figcaption><b>Cuándo vale la cuenta de emergencia.</b> Un árbol de decisiones que empieza con «alguien entra a <code>CORE-2</code>». Primera pregunta: ¿contesta <code>tacacs-1</code>? Si contesta PASS, entra con su cuenta; si contesta FAIL, no entra, y en naranja la advertencia: no se prueba la cuenta local. Si no contesta, segunda pregunta: ¿contesta <code>tacacs-2</code>?, con las mismas dos salidas. Si tampoco contesta, la cuenta local de emergencia: entra con la clave del sobre, suena una alarma en el NOC y al día siguiente se cambia la clave y se revisa lo que se hizo.</figcaption></figure><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región migró sus equipos a TACACS+ y configuró en todos el orden «primero el servidor, después la cuenta local». Meses después, una auditoría encontró que en un grupo de switches el orden estaba invertido por un error de la plantilla: la cuenta local se probaba <b>primero</b>, y solo si fallaba se consultaba al servidor. Nadie lo había notado porque casi nadie conocía la clave local, que era la misma en todos los equipos desde la instalación. Esos switches no dejaban contabilidad cuando se entraba con la cuenta local. La corrección incluyó revisar la plantilla, cambiar la clave local por una distinta en cada equipo guardada en un gestor de secretos, y agregar una prueba automática que entra a cada equipo con una cuenta rechazada a propósito y verifica que <b>no</b> pueda entrar.</p></div></section>
+<section><h2>Servidores de código abierto y plataformas comerciales</h2><div class="prose"><p>Para montar <code>tacacs-1</code> y <code>tacacs-2</code> hay opciones libres maduras. <b>tac_plus</b> es el servidor que Cisco publicó como código libre en los noventa; la versión que mantiene Shrubbery Networks sigue en uso. <b>tac_plus</b> y <b>tac_plus-ng</b>, del proyecto <i>event-driven-servers</i> de Marc Huber, son reescrituras modernas: <code>tac_plus-ng</code> agrega reglas más expresivas, consultas a directorios LDAP y perfiles por grupo y por equipo. Entre las plataformas comerciales que hacen TACACS+, además de RADIUS y control de acceso, están Cisco ISE o Aruba ClearPass, como ejemplos. El <a href="15-montar-los-servidores.html">capítulo 15</a> monta <code>tac_plus</code> junto con FreeRADIUS para la sede de Fibra Ejemplo.</p><p>Antes de eso, puedes ver el protocolo funcionar en tu propia computadora con el servidor mínimo del proyecto de ejemplo del curso.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Autoriza comandos contra el TACACS+ de ejemplo</h3></div><p>Vas a usar el proyecto de ejemplo del curso (<code>aaa-ejemplo</code>, con su entorno de Python instalado como dice su <code>README.md</code>): un servidor TACACS+ mínimo, <code>tacacs-1</code>, con los roles del NOC de Fibra Ejemplo en <code>tacacs/politica.toml</code>, y un cliente que hace de equipo de red. Todo corre en <code>127.0.0.1</code> y las claves son de laboratorio. El servidor escucha en el puerto 4949 y no en el 49, porque en Linux y macOS los puertos menores que 1024 piden permisos de administrador. Abre dos terminales en la carpeta <code>aaa-ejemplo</code>, con el entorno activado.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m tacacs.servidor --detalle</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m tacacs.cliente --usuario daniela --clave daniela-lab-2026 --equipo OLT-NORTE-1 "show ont info 0/5/3" "configure terminal"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m tacacs.cliente --usuario rodrigo --clave rodrigo-lab-2026 --equipo AGR-NORTE-1 "show ip route" "configure terminal" "no ip route 10.30.0.0 255.255.0.0 10.10.1.2" "reload"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m tacacs.cliente --usuario beatriz --clave beatriz-lab-2026 --equipo CORE-1 "reload" "write erase"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m tacacs.cliente --usuario jorge --clave jorge-lab-2026 --equipo OLT-NORTE-1 --mostrar-bytes "show version"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m cap12.solucion</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera terminal, arranca el servidor con <code>--detalle</code>. Déjalo corriendo.</span></li><li><span>En la segunda, corre las tres sesiones de Daniela, Rodrigo y Beatriz y anota qué comandos pasan y cuáles no, y con qué regla.</span></li><li><span>Corre la sesión de Jorge con <code>--mostrar-bytes</code> y mira la cabecera y el cuerpo de un paquete.</span></li><li><span>Corre la solución del capítulo: compara los cuatro roles y busca, en una noche simulada de contabilidad, quién borró la ruta del <code>AGR-NORTE-1</code>.</span></li></ol><p><b>Qué observar:</b> cada comando es una conversación de autorización aparte. Daniela puede mirar pero no configurar; Rodrigo cambia rutas pero no reinicia; Beatriz puede reiniciar, pero <code>write erase</code> se niega para todos. Con <code>--mostrar-bytes</code>, la cabecera empieza con <code>c1 01 01</code>, a la vista, y el cuerpo en el cable no se parece al cuerpo en claro: es la ofuscación con MD5 de la sección anterior. La contabilidad queda en <code>registros/tacacs-1-contabilidad.jsonl</code>. El servidor es mínimo: sirve para leer el protocolo, no para una red real.</p></div><div class="ml"><b>En la práctica</b><p>Cuando alguien del NOC dice «el router no me deja entrar», hay tres respuestas posibles y el servidor las distingue. Si el registro de <code>tacacs-1</code> muestra un FAIL de autenticación, es la contraseña o el segundo factor. Si muestra un PASS de autenticación y un FAIL de autorización de <code>service=shell</code>, la persona existe pero su rol no tiene acceso a ese equipo. Y si el registro no muestra nada, el pedido nunca llegó: el router no alcanza al servidor, la clave compartida de ese equipo no coincide o el equipo no está registrado. En el último caso, la persona entrará con la cuenta de emergencia solo si <b>ningún</b> servidor contesta; si uno contesta con error de clave, no.</p></div><div class="prose"><p>La idea con la que cierra este capítulo: <b>para administrar equipos se autoriza cada comando y se registra cada orden; la cuenta compartida es la puerta que se cierra primero.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué separa TACACS+ que RADIUS junta?</summary><p>La autenticación y la autorización: en RADIUS viajan en el mismo Access-Accept; en TACACS+ son conversaciones distintas, y la autorización se puede preguntar una vez por cada comando.</p></details><details><summary>¿Por qué TACACS+ usa TCP y qué ventaja da?</summary><p>Porque cada conversación es una conexión con entrega garantizada y en orden; si el servidor está caído, el equipo lo sabe al instante en lugar de esperar reintentos.</p></details><details><summary>¿Qué lleva un REQUEST de autorización de un comando?</summary><p>Pares atributo-valor que describen el comando, como <code>service=shell</code>, <code>cmd=show</code> y <code>cmd-arg=ip</code>, además del usuario, el equipo y la terminal.</p></details><details><summary>¿Por qué la <a href="https://www.rfc-editor.org/rfc/rfc8907" target="_blank" rel="noopener">RFC 8907</a> habla de ofuscación y no de cifrado?</summary><p>Porque el cuerpo se combina con un relleno hecho con MD5 y la clave compartida, sin firma: no detecta cambios y permite probar claves fuera de línea con un paquete capturado.</p></details><details><summary>¿Qué cambia la <a href="https://www.rfc-editor.org/rfc/rfc9887" target="_blank" rel="noopener">RFC 9887</a>?</summary><p>TACACS+ viaja dentro de TLS 1.3 en el puerto 300, con certificados en los dos lados, sin ofuscación y sin volver a TCP 49 si TLS falla.</p></details><details><summary>Si <code>tacacs-1</code> contesta FAIL, ¿el equipo debe probar la cuenta local de emergencia?</summary><p>No. La cuenta local solo vale cuando ningún servidor contesta; un FAIL del servidor es una respuesta final.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es una expresión regular y por qué un patrón mal escrito puede autorizar más comandos de los que se quería?<small>Pista: busca «regex anchors ^ $ autorización de comandos».</small></li><li>¿Qué es un ataque de inversión de bits (<i>bit flipping</i>) y por qué funciona contra un cifrado con XOR sin firma?<small>Pista: busca «bit flipping attack stream cipher integrity».</small></li><li>¿Qué es un gestor de secretos (<i>vault</i>) y cómo se rotan las contraseñas de emergencia automáticamente?<small>Pista: busca «privileged access management break glass password rotation».</small></li><li>¿Qué es NETCONF y por qué la automatización de redes también necesita su propio control de acceso?<small>Pista: busca «NETCONF NACM <a href="https://www.rfc-editor.org/rfc/rfc8341" target="_blank" rel="noopener">RFC 8341</a>».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc8907" target="_blank" rel="noopener">RFC 8907: The TACACS+ Protocol (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9887" target="_blank" rel="noopener">RFC 9887: TACACS+ sobre TLS 1.3 (inglés) <small>norma</small></a><a class="vid" href="https://www.shrubbery.net/tac_plus/" target="_blank" rel="noopener">tac_plus de Shrubbery Networks (inglés) <small>herramienta</small></a><a class="vid" href="https://github.com/MarcJHuber/event-driven-servers" target="_blank" rel="noopener">event-driven-servers: tac_plus y tac_plus-ng (inglés) <small>herramienta</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const CAT=[
+    {k:'lectura',n:'Lectura',ej:'show …',re:/^show\b/},
+    {k:'diag',n:'Diagnóstico',ej:'ping, traceroute',re:/^(ping|traceroute)\b/},
+    {k:'clear',n:'Limpiar contadores',ej:'clear counters',re:/^clear counters\b/},
+    {k:'conf',n:'Configurar',ej:'configure, interface, ip route…',re:/^(configure|interface|no |ip |router|shutdown|hostname|username|description)\b/},
+    {k:'reload',n:'Reiniciar el equipo',ej:'reload',re:/^reload\b/},
+    {k:'borrar',n:'Borrar la configuración',ej:'write erase, erase …',re:/^(write erase|erase\b|delete\b)/,fijo:true}
+  ];
+  const ROL=[{k:'tec',n:'Técnico'},{k:'ope',n:'Operadora'},{k:'ing',n:'Ingeniero'},{k:'red',n:'Jefa de turno'}];
+  const PER={jorge:{rol:'tec',ip:'10.10.40.33',tty:'tty3'},daniela:{rol:'ope',ip:'10.10.40.34',tty:'tty1'},rodrigo:{rol:'ing',ip:'10.10.40.15',tty:'tty1'},beatriz:{rol:'red',ip:'10.10.40.35',tty:'tty2'}};
+  const pol={tec:{lectura:1,diag:1},ope:{lectura:1,diag:1,clear:1},ing:{lectura:1,diag:1,clear:1,conf:1},red:{lectura:1,diag:1,clear:1,conf:1,reload:1}};
+  let task=4600, log=[];
+  function tabla(){
+    let h='<tr><th>Categoría</th>'+ROL.map(r=>'<th>'+r.n+'</th>').join('')+'</tr>';
+    CAT.forEach(c=>{h+='<tr class="'+(c.fijo?'fijo':'')+'"><td>'+c.n+' <code>'+c.ej+'</code>'+(c.fijo?' · regla global: nadie':'')+'</td>'+ROL.map(r=>'<td><input type="checkbox" data-r="'+r.k+'" data-c="'+c.k+'" '+(pol[r.k][c.k]?'checked':'')+(c.fijo?' disabled':'')+' aria-label="'+r.n+': '+c.n+'"></td>').join('')+'</tr>';});
+    $('#a12a-mat').innerHTML=h;
+    document.querySelectorAll('#a12a-mat input').forEach(i=>i.addEventListener('change',()=>{pol[i.dataset.r][i.dataset.c]=i.checked?1:0;}));
+  }
+  const PRE=['show interface gpon 0/5/3','show ip route summary','ping 10.10.2.12','clear counters','configure terminal','no ip route 10.30.0.0 255.255.0.0 10.10.1.2','reload','write erase','debug all'];
+  $('#a12a-pre').innerHTML=PRE.map(p=>'<button type="button">'+p+'</button>').join('');
+  document.querySelectorAll('#a12a-pre button').forEach(b=>b.addEventListener('click',()=>{$('#a12a-cmd').value=b.textContent;enviar();}));
+  function hora(){const d=new Date();return d.toTimeString().slice(0,8);}
+  function enviar(){
+    const per=$('#a12a-per').value, p=PER[per], eq=$('#a12a-eq').value, cmd=$('#a12a-cmd').value.trim().replace(/\s+/g,' ');
+    if(!cmd)return;
+    const c=CAT.find(x=>x.re.test(cmd));
+    let ok, regla;
+    if(p.rol==='tec'&&!/^OLT-NORTE-/.test(eq)){ok=false;regla='el rol Técnico solo alcanza a las OLT de la central Norte; '+eq+' no está en su grupo de equipos';}
+    else if(!c){ok=false;regla='ninguna regla reconoce «'+cmd.split(' ')[0]+'»: lo que no está permitido explícitamente está negado';}
+    else if(c.fijo){ok=false;regla='regla global: nadie borra la configuración guardada (se hace en el laboratorio)';}
+    else {ok=!!pol[p.rol][c.k];regla=(ok?'permitido: ':'negado: ')+c.n.toLowerCase()+' '+(ok?'está':'no está')+' en el rol '+ROL.find(r=>r.k===p.rol).n;}
+    const parts=cmd.split(' '), av='service=shell cmd='+parts[0]+(parts.length>1?' '+parts.slice(1).map(a=>'cmd-arg='+a).join(' '):'');
+    task++;
+    log.push('<span class="'+(ok?'si':'no')+'">'+hora()+'  '+eq.padEnd(12)+per.padEnd(8)+p.tty+'  '+p.ip.padEnd(12)+(ok?' stop  task_id='+task+'  cmd='+cmd:' DENEGADO  cmd='+cmd)+'</span>');
+    $('#a12a-log').innerHTML=log.slice(-14).join('\n');
+    $('#a12a-log').scrollTop=1e6;
+    $('#a12a-out').innerHTML='<span><span class="a12a-sem '+(ok?'pass':'fail')+'">'+(ok?'PASS_ADD':'FAIL')+'</span>'+(ok?'El comando se ejecuta en ':'El router muestra «comando no autorizado» en ')+eq+'.</span><span>REQUEST de autorización: <code>'+av+'</code></span><span>Regla: '+regla+'.</span>';
+  }
+  $('#a12a-env').addEventListener('click',enviar);
+  $('#a12a-cmd').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();enviar();}});
+  tabla();
+  $('#a12a-log').textContent='(la contabilidad aparece aquí)';
+  $('#a12a-out').innerHTML='<span>Elige una persona y un equipo, y escribe un comando o usa uno de los botones.</span>';
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  // generador con semilla fija
+  let s=20261125; const rnd=()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648;};
+  const pick=a=>a[Math.floor(rnd()*a.length)];
+  const EQ=['CORE-1','CORE-2','AGR-NORTE-1','AGR-SUR-1','BNG-NORTE-1','BNG-SUR-1','OLT-NORTE-1','OLT-NORTE-3','OLT-SUR-1'];
+  const IP={daniela:'10.10.40.34',rodrigo:'10.10.40.15',beatriz:'10.10.40.35',jorge:'10.10.40.33','svc-respaldos':'10.10.20.40'};
+  const L=[]; let task=5000;
+  const add=(t,eq,us,cmd)=>{L.push({t:t,eq:eq,us:us,cmd:cmd,ip:IP[us],id:++task});};
+  const hms=sec=>{const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return [h,m,x].map(v=>String(v).padStart(2,'0')).join(':');};
+  // respaldos de las 3:00 en todos los equipos
+  EQ.forEach((e,i)=>{add(hms(3*3600+i*7),e,'svc-respaldos','show running-config');});
+  // daniela: rondas de revisión
+  for(let k=0;k<60;k++){const t=Math.floor(rnd()*6*3600);add(hms(t),pick(['CORE-1','CORE-2','AGR-NORTE-1','AGR-SUR-1','BNG-NORTE-1','BNG-SUR-1']),'daniela',pick(['show interfaces summary','show ip route summary','show logging last 20','clear counters','show bgp summary','ping 10.10.2.12','show subscribers summary']));}
+  // jorge: OLT en la madrugada (avería)
+  for(let k=0;k<26;k++){const t=2*3600+Math.floor(rnd()*3600*1.5);add(hms(t),pick(['OLT-NORTE-1','OLT-NORTE-3']),'jorge',pick(['show interface gpon 0/5/3','show ont info 0/5/3 5','show ont optical-info 0/5/3','show alarm active']));}
+  // rodrigo: una ruta de prueba a las 2:48, la quiere quitar a las 3:06 y borra la de producción
+  ['configure terminal','ip route 10.40.0.0 255.255.0.0 10.10.1.6','end'].forEach((c,i)=>add(hms(2*3600+48*60+10+i*30),'AGR-NORTE-1','rodrigo',c));
+  add(hms(3*3600+2*60+11),'CORE-1','rodrigo','show ip route summary');
+  add(hms(3*3600+6*60+12),'AGR-NORTE-1','rodrigo','show ip route 10.30.0.0');
+  add(hms(3*3600+6*60+43),'AGR-NORTE-1','rodrigo','configure terminal');
+  add(hms(3*3600+7*60+41),'AGR-NORTE-1','rodrigo','no ip route 10.30.0.0 255.255.0.0 10.10.1.2');
+  add(hms(3*3600+7*60+49),'AGR-NORTE-1','rodrigo','end');
+  add(hms(3*3600+8*60+32),'AGR-NORTE-1','rodrigo','reload (negado)');
+  // beatriz: la alarma y el arreglo
+  ['show ip route 10.30.0.0','show logging last 50','configure terminal','ip route 10.30.0.0 255.255.0.0 10.10.1.2','end','show ip route 10.30.0.0'].forEach((c,i)=>add(hms(3*3600+18*60+5+i*25),'AGR-NORTE-1','beatriz',c));
+  // relleno de lecturas al azar
+  for(let k=0;k<120;k++){const t=Math.floor(rnd()*6*3600);add(hms(t),pick(EQ),pick(['daniela','daniela','svc-respaldos']),pick(['show version','show interfaces summary','show environment','show clock']));}
+  L.sort((a,b)=>a.t<b.t?-1:a.t>b.t?1:0);
+  const CULPA=L.find(x=>x.us==='rodrigo'&&x.eq==='AGR-NORTE-1'&&x.cmd.startsWith('no ip route'));
+  EQ.forEach(e=>$('#a12b-eq').insertAdjacentHTML('beforeend','<option>'+e+'</option>'));
+  Object.keys(IP).forEach(u=>$('#a12b-us').insertAdjacentHTML('beforeend','<option>'+u+'</option>'));
+  let marcada=null;
+  const seg=t=>{const [h,m,x]=t.split(':').map(Number);return h*3600+m*60+(x||0);};
+  function filtrar(){
+    const eq=$('#a12b-eq').value, us=$('#a12b-us').value, de=seg($('#a12b-de').value||'00:00'), ha=seg(($('#a12b-ha').value||'06:00'))+59, tx=$('#a12b-tx').value.trim().toLowerCase();
+    return L.filter(x=>(!eq||x.eq===eq)&&(!us||x.us===us)&&seg(x.t)>=de&&seg(x.t)<=ha&&(!tx||x.cmd.toLowerCase().includes(tx)));
+  }
+  function dibujar(){
+    const F=filtrar(), X=t=>20+seg(t)/(6*3600)*600;
+    let h='<line x1="20" y1="50" x2="620" y2="50" style="stroke:var(--line);stroke-width:2"/>';
+    for(let k=0;k<=6;k++)h+='<text x="'+(20+k*100)+'" y="80" text-anchor="middle" style="fill:var(--muted);font-size:11px">'+k+':00</text>';
+    F.forEach(x=>{h+='<line x1="'+X(x.t)+'" y1="38" x2="'+X(x.t)+'" y2="62" style="stroke:'+(x===marcada?'var(--accent)':'var(--c-apl)')+';stroke-width:'+(x===marcada?3:1.4)+';opacity:.8"/>';});
+    h+='<line x1="'+X('03:07:00')+'" y1="22" x2="'+X('03:07:00')+'" y2="66" style="stroke:var(--warm);stroke-width:2;stroke-dasharray:4 3"/><text x="'+(X('03:07:00')+5)+'" y="20" style="fill:var(--warm);font-size:11px;font-weight:700">3:07 se pierde la ruta</text>';
+    $('#a12b-svg').innerHTML=h;
+    const V=F.slice(0,40);
+    let t='<tr><th>hora</th><th>equipo</th><th>cuenta</th><th>origen</th><th>comando</th><th></th></tr>';
+    V.forEach((x,i)=>{t+='<tr class="'+(x===marcada?'sel':'')+'"><td>'+x.t+'</td><td>'+x.eq+'</td><td>'+x.us+'</td><td>'+x.ip+'</td><td>'+x.cmd+'</td><td><button type="button" data-i="'+L.indexOf(x)+'">es esta</button></td></tr>';});
+    $('#a12b-tab').innerHTML=t;
+    document.querySelectorAll('#a12b-tab button').forEach(b=>b.addEventListener('click',()=>{marcada=L[+b.dataset.i];dibujar();}));
+    let o='<span class="big">'+F.length+' de '+L.length+' líneas pasan los filtros'+(F.length>40?' (se muestran las primeras 40)':'')+'</span>';
+    if(marcada===CULPA) o+='<span class="ok">¡Encontrado! A las 3:07:41, la cuenta <b>rodrigo</b>, desde 10.10.40.15, escribió <code>'+CULPA.cmd+'</code> en AGR-NORTE-1. Sus líneas anteriores explican qué pasó: a las 2:48 había puesto una ruta de prueba hacia 10.40.0.0/16, quiso quitarla y borró la de producción, la 10.30.0.0/16. Un minuto después intentó reiniciar el equipo y su rol se lo negó. No fue un ataque: fue un error de un dígito, y TACACS+ lo mostró en un minuto.</span>';
+    else if(marcada) o+='<span class="warn">Esa línea no explica la caída: '+(marcada.us==='beatriz'?'es de Beatriz arreglando la ruta, después de la alarma.':marcada.eq!=='AGR-NORTE-1'?'es de otro equipo; la ruta se perdió en AGR-NORTE-1.':!/route/.test(marcada.cmd)?'es un comando que no toca las rutas.':'mira la hora: ¿fue antes o después de las 3:07?')+'</span>';
+    else o+='<span>Pista: empieza por el equipo y la hora, y después mira el texto de los comandos.</span>';
+    $('#a12b-out').innerHTML=o;
+  }
+  ['#a12b-eq','#a12b-us','#a12b-de','#a12b-ha'].forEach(x=>$(x).addEventListener('change',dibujar));
+  $('#a12b-tx').addEventListener('input',dibujar);
+  dibujar();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Operar, escalar y proteger · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="operar-escalar-y-proteger">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 16 DE 16</span><h1>Operar, escalar y proteger el sistema AAA</h1><p class="lede">Cuando el AAA funciona, nadie lo ve; cuando falla, nadie entra a nada. Este capítulo trata del día a día de ese sistema: los números que dicen si está sano, los registros que permiten seguir un intento de punta a punta, cómo se diagnostica el «no me deja entrar», cómo se duplica para que nadie se quede afuera, cómo se protege la llave de la red y qué se guarda de cada conexión.</p></header>
+<section><div class="prose"><p>Lunes, 8:05. En la mesa de ayuda interna de Fibra Ejemplo suena el teléfono, y después otro, y otro. «El Wi-Fi no me deja entrar.» A las 8:20 son cuarenta personas, todas del tercer y cuarto piso. Graciela, que administra el directorio y el Wi-Fi de la sede, mira primero lo obvio: los puntos de acceso están encendidos, <code>aaa-1</code> y <code>aaa-2</code> contestan, el directorio responde. La mayoría de la sede navega. Pero cuarenta laptops reciben un rechazo tras otro.</p><p>La causa, que este capítulo cuenta más adelante, se encontró en doce minutos, porque el sistema AAA de Fibra Ejemplo tiene lo que hace falta para encontrarla: números que se miran todos los días, registros que cuentan cada intento con su motivo y un procedimiento para el «no me deja entrar». Este último capítulo trata de eso, de operar el AAA como lo que es, la llave de toda la red: medirlo, seguirlo, duplicarlo, protegerlo y auditarlo.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la cerrajería de un hotel grande. No basta con que las tarjetas abran: el jefe de seguridad mira cada mañana cuántas tarjetas fallaron y en qué puertas, guarda el registro de quién abrió qué y a qué hora, tiene una segunda central por si se corta la primera y sabe que, el día que llega un congreso, quinientas personas van a hacer el registro de entrada a la vez. Y guarda bajo llave el aparato que graba las tarjetas, porque quien lo tenga abre todas las puertas.</p></div></section>
+<section><h2>La telemetría del servidor: pedidos por segundo, rechazos por motivo, latencia y tiempo del directorio</h2><div class="prose"><p>La <b>telemetría</b> (<i>telemetry</i>) es la medición automática y continua de un sistema, enviada a un lugar donde se guarda y se mira. El curso «Automatizar el BNG» explica en <a href="https://aaramirez.github.io/automatizacion-del-bng/16-operar-y-elegir.html" target="_blank" rel="noopener">Operar y elegir</a> cómo se mide un servidor RADIUS con las <b>cuatro señales doradas</b> (<i>four golden signals</i>: tráfico, errores, latencia y saturación), con Prometheus y Grafana como ejemplos del mercado y con la regla de oro de no etiquetar por cliente. Todo eso vale aquí. Lo que cambia en el AAA corporativo son los números concretos que Irene pone en su tablero:</p><div class="tbl"><table><thead><tr><th>Señal</th><th>En <code>aaa-1</code> y <code>aaa-2</code></th><th>Por qué importa en la sede</th></tr></thead><tbody><tr><td><b>Tráfico</b></td><td>Pedidos por segundo, separados por puerta: Wi-Fi y cable, VPN, consolas (en <code>tacacs-1</code> y <code>tacacs-2</code>)</td><td>El lunes a las 8 y después del almuerzo hay picos; un pico a las 3 de la mañana en la VPN es sospechoso</td></tr><tr><td><b>Errores</b></td><td>Rechazos por motivo: contraseña, certificado vencido, certificado desconocido, cuenta bloqueada, sin grupo, segundo factor rechazado o vencido</td><td>Un motivo que de golpe sube dice qué cambió; los rechazos por contraseña en ráfaga dicen que alguien está probando</td></tr><tr><td><b>Latencia</b></td><td>Tiempo de respuesta p50, p95 y p99, por puerta</td><td>El Wi-Fi tolera poco; la VPN con aprobación en el teléfono tolera más (capítulo <a href="14-vpn-mfa-y-directorios.html">VPN, segundo factor y directorios</a>)</td></tr><tr><td><b>Saturación</b></td><td>Pedidos en espera, conexiones al directorio en uso, sesiones EAP a medio terminar</td><td>Una sesión EAP ocupa memoria hasta que termina o vence; miles a medias son una alarma</td></tr></tbody></table></div><p>Hay un número que el AAA corporativo agrega y que la banda ancha casi no mira: <b>el tiempo del directorio</b>. Cada autenticación de la sede hace una o dos consultas LDAP; cada PEAP con Active Directory, una consulta más por el dominio. Si el directorio tarda, todo tarda, y el servidor RADIUS parece lento aunque no lo sea. Por eso el tablero muestra, al lado de la latencia de <code>aaa-1</code>, la latencia de sus consultas al directorio y la de sus pedidos al servicio de segundo factor. Cuando la línea de <code>aaa-1</code> sube junto con la del directorio, el problema está en el directorio.</p><p>Mira un día entero de la sede y busca la hora en que algo empezó a fallar.</p></div><div class="lab" id="16-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Tablero de un día</h3></div><p class="hint">Una jornada de autenticaciones de Fibra Ejemplo en seis gráficas: pedidos por puerta (sede, VPN y consolas), rechazos por motivo, latencia de <code>aaa-1</code>, tiempo del directorio, tiempo del segundo factor y sesiones EAP a medio terminar. Mueve el cursor por las horas, mira los valores de cada momento y encuentra cuándo empezó el problema y cuál fue la primera señal. Después elige la causa.</p><style>
+[id="16-lab-1"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="16-lab-1"] .d16a-t{fill:var(--ink);font-size:12.5px;font-weight:700}
+[id="16-lab-1"] .d16a-v{fill:var(--accent);font:700 12px var(--f-mono)}
+[id="16-lab-1"] .d16a-s{fill:var(--muted);font-size:11.5px}
+[id="16-lab-1"] .d16a-eje{stroke:var(--line);stroke-width:1}
+[id="16-lab-1"] .d16a-l1{stroke:var(--c-apl);stroke-width:2;fill:none}
+[id="16-lab-1"] .d16a-l2{stroke:var(--c-red);stroke-width:2;fill:none}
+[id="16-lab-1"] .d16a-l3{stroke:var(--c-tra);stroke-width:2;fill:none}
+[id="16-lab-1"] .d16a-l4{stroke:var(--warm);stroke-width:2;fill:none}
+[id="16-lab-1"] .d16a-cur{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:3 3}
+</style>
+<div class="ctls">
+  <label class="ctl">Hora del día <output id="d16a-hv">08:00</output><input type="range" id="d16a-h" min="0" max="95" step="1" value="32" aria-label="Hora del día, en tramos de 15 minutos"></label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="d16a-svg" viewBox="0 0 640 520" role="img" aria-label="Seis gráficas de un día en la sede: pedidos por puerta, rechazos por motivo, latencia de aaa-1, tiempo del directorio, tiempo del segundo factor y sesiones EAP a medio terminar, con un cursor en la hora elegida"></svg></div>
+<div class="readout texto" id="d16a-out" aria-live="polite"></div>
+<div class="opciones">
+  <label>¿Cuál fue la causa?
+    <select id="d16a-causa">
+      <option value="">Elige una causa…</option>
+      <option value="clave">Mucha gente cambió la contraseña a la vez</option>
+      <option value="mfa">Se cayó el servicio de segundo factor</option>
+      <option value="dir">Una réplica del directorio se puso lenta</option>
+      <option value="cert">Vencieron certificados de laptops</option>
+      <option value="ataque">Alguien está probando contraseñas</option>
+    </select></label>
+</div>
+<div class="readout texto" id="d16a-res" aria-live="polite"></div></div></section>
+<section><h2>Registros que sirven: seguir un intento desde el equipo de red hasta el directorio</h2><div class="prose"><p>Las métricas dicen que algo anda mal; los <b>registros</b> (<i>logs</i>) dicen qué y a quién. Para el AAA, un registro útil tiene una línea por intento, con los mismos campos siempre, en un formato que una máquina pueda filtrar (casi siempre <b>JSON</b>, <i>JavaScript Object Notation</i>, notación de objetos de JavaScript). En FreeRADIUS, el módulo <code>linelog</code> escribe esa línea en <code>post-auth</code> y en <code>Post-Auth-Type REJECT</code>, con los campos que se le pidan. Un intento de la laptop de Graciela quedaría así:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">{"hora": "2026-11-30T08:14:03.512-04:00", "servidor": "aaa-1", "puerta": "sede",</span>
+<span class="ln"> "nas": "AP-SEDE-07", "nas_ip": "10.10.60.17", "mac": "3C-22-FB-41-9A-07",</span>
+<span class="ln"> "identidad_externa": "anonymous@fibraejemplo.example", "identidad": "graciela",</span>
+<span class="ln"> "metodo": "EAP-TLS", "resultado": "accept", "motivo": null, "grupo": "ti",</span>
+<span class="ln"> "vlan": "130", "ms_total": 41, "ms_directorio": 9, "sesion": "8C1F-00A2-11F3"}</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Los campos que permiten seguir un intento de punta a punta son cuatro:</p><ul><li><b>El equipo de red</b> (<code>nas</code> y su dirección), que dice por dónde entró.</li><li><b>La dirección MAC</b> del equipo (<code>Calling-Station-Id</code>), que el punto de acceso también registra en su propio sistema.</li><li><b>Las dos identidades</b>: la externa, que viaja a la vista y suele ser anónima, y la interna, la real, que solo conoce el servidor después de abrir el túnel (capítulo <a href="08-eap.html">EAP</a>). Un registro que solo guarda la externa dice «anonymous» trescientas veces y no sirve para nada.</li><li><b>El identificador de sesión</b> que el servidor pone en <code>Class</code> y que el punto de acceso devuelve en cada registro de contabilidad (capítulo <a href="06-contar-y-cambiar.html">Contar y cambiar en caliente</a>). Con él, la autenticación de las 8:14 se une con la contabilidad de toda la mañana.</li></ul><p>Con esos campos, una sola búsqueda junta lo que pasó en el punto de acceso, en <code>aaa-1</code>, en el directorio y en el servicio de segundo factor. Tres cuidados hacen que sirvan: <b>la hora</b>, con zona horaria y sincronizada en todos los equipos, o el orden de los eventos miente; <b>ningún secreto</b>, ni contraseñas ni claves de sesión, aunque el modo de depuración las muestre; y <b>el motivo de cada rechazo</b>, con palabras que soporte entienda, no solo «reject».</p></div><figure class="fig fig-flujo" id="16-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 532" style="min-width:760px" role="img" aria-label="Flujo de un intento y sus registros: la laptop se asocia a AP-SEDE-07, que registra su MAC; el punto de acceso manda el Access-Request a aaa-1 con la MAC en Calling-Station-Id; aaa-1 busca a graciela en el directorio, que registra la búsqueda; aaa-1 contesta Access-Accept con un Class y registra las identidades, el grupo, la VLAN y los milisegundos; el punto de acceso manda el Start de contabilidad con el mismo Class. Todos los registros llegan al sistema de registros, donde una búsqueda por MAC o identidad los muestra en orden.">
+  <defs>
+    <marker id="r161-fl-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+    <marker id="r161-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="r161-fl-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="r161-fl-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+  </defs>
+  <line x1="870" y1="68" x2="870" y2="470" class="vida"/>
+  <line x1="675" y1="68" x2="675" y2="470" class="vida"/>
+  <line x1="480" y1="68" x2="480" y2="470" class="vida"/>
+  <line x1="285" y1="68" x2="285" y2="470" class="vida"/>
+  <line x1="90" y1="68" x2="90" y2="470" class="vida"/>
+  <rect x="0" y="14" width="179" height="54" rx="10" class="caja"/>
+  <text x="90" y="37" text-anchor="middle" class="t t-b">Laptop</text>
+  <text x="90" y="56" text-anchor="middle" class="t t-m">3C-22-FB-41-9A-07</text>
+  <rect x="196" y="14" width="179" height="54" rx="10" class="caja"/>
+  <text x="285" y="37" text-anchor="middle" class="t t-b">AP-SEDE-07</text>
+  <text x="285" y="56" text-anchor="middle" class="t t-m">punto de acceso</text>
+  <rect x="390" y="14" width="179" height="54" rx="10" class="c-apl"/>
+  <text x="480" y="37" text-anchor="middle" class="t t-b">aaa-1</text>
+  <text x="480" y="56" text-anchor="middle" class="t">RADIUS</text>
+  <rect x="586" y="14" width="179" height="54" rx="10" class="c-red"/>
+  <text x="675" y="37" text-anchor="middle" class="t t-b">Directorio</text>
+  <text x="675" y="56" text-anchor="middle" class="t">LDAP</text>
+  <rect x="780" y="14" width="179" height="54" rx="10" class="c-enl"/>
+  <text x="870" y="37" text-anchor="middle" class="t t-b">Registros</text>
+  <text x="870" y="56" text-anchor="middle" class="t">búsqueda por campo</text>
+  <line x1="92" y1="102" x2="283" y2="102" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#r161-fl-enl)"/>
+  <text x="102" y="94" text-anchor="start" class="t">① se asocia</text>
+  <line x1="287" y1="144" x2="868" y2="144" class="ln ln-d" style="stroke-width:2.2" marker-end="url(#r161-fl-muted)"/>
+  <text x="297" y="136" text-anchor="start" class="t">registro: MAC, hora, AP</text>
+  <line x1="287" y1="186" x2="478" y2="186" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r161-fl-apl)"/>
+  <text x="297" y="178" text-anchor="start" class="t">② <tspan class="t-mono t-b">Access-Request</tspan> · Calling-Station-Id</text>
+  <line x1="482" y1="228" x2="673" y2="228" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r161-fl-red)"/>
+  <text x="492" y="220" text-anchor="start" class="t">③ busca «graciela»</text>
+  <line x1="677" y1="270" x2="868" y2="270" class="ln ln-d" style="stroke-width:2.2" marker-end="url(#r161-fl-muted)"/>
+  <text x="687" y="262" text-anchor="start" class="t">registro: búsqueda de svc-aaa</text>
+  <line x1="478" y1="312" x2="287" y2="312" class="ln s-apl" style="stroke-width:2.8" marker-end="url(#r161-fl-apl)"/>
+  <text x="468" y="304" text-anchor="end" class="t">④ <tspan class="t-mono t-b">Access-Accept</tspan> · Class</text>
+  <line x1="482" y1="354" x2="868" y2="354" class="ln ln-d" style="stroke-width:2.2" marker-end="url(#r161-fl-muted)"/>
+  <text x="492" y="346" text-anchor="start" class="t">registro: identidades, grupo, VLAN, ms</text>
+  <line x1="287" y1="396" x2="478" y2="396" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r161-fl-apl)"/>
+  <text x="297" y="388" text-anchor="start" class="t">⑤ <tspan class="t-mono t-b">Accounting Start</tspan> · mismo Class</text>
+  <line x1="482" y1="438" x2="868" y2="438" class="ln ln-d" style="stroke-width:2.2" marker-end="url(#r161-fl-muted)"/>
+  <text x="492" y="430" text-anchor="start" class="t">registro: sesión 8C1F-00A2-11F3</text>
+  <rect x="30" y="486" width="900" height="34" rx="8" class="caja"/>
+  <text x="46" y="510" class="t">Buscar <tspan class="t-mono">mac=3C-22-FB-41-9A-07</tspan> o <tspan class="t-mono">identidad=graciela</tspan> junta las cuatro líneas, en orden, si todos los equipos tienen la hora sincronizada.</text>
+</svg></div><figcaption><b>Un intento, cuatro registros, una búsqueda.</b> Cinco participantes: la laptop, <code>AP-SEDE-07</code>, <code>aaa-1</code>, el directorio y, a la derecha, el sistema de registros; el tiempo corre hacia abajo. ① La laptop se asocia al punto de acceso, que registra su MAC. ② El punto de acceso manda el Access-Request a <code>aaa-1</code> con la MAC en <code>Calling-Station-Id</code>. ③ <code>aaa-1</code> abre el túnel y consulta el directorio por la identidad interna, <code>graciela</code>; el directorio registra la búsqueda de la cuenta de servicio. ④ <code>aaa-1</code> contesta Access-Accept con un <code>Class</code> y registra la línea con las dos identidades, el grupo, la VLAN y los milisegundos de cada tramo. ⑤ El punto de acceso manda el Start de contabilidad con el mismo <code>Class</code>. Cada registro viaja al sistema de registros, donde una búsqueda por la MAC o por la identidad los muestra todos en orden.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Sigue un día de registros simulados de la sede</h3></div><p>El proyecto <code>aaa-ejemplo</code> trae un día de registros simulados de <code>aaa-1</code>, en JSON, una línea por intento. Vas a contar los rechazos por motivo, encontrar la hora en que algo cambió y seguir a una persona por todos sus intentos. Todo corre en tu computadora.</p><p>Con el entorno activado, dentro de la carpeta <code>aaa-ejemplo</code>, los comandos son iguales en Windows, macOS y Linux. El primero genera el día (<code>salida/registros-dia.jsonl</code>) y su resumen; los otros dos leen ese archivo con Python.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m cap16.solucion</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "import json,collections; c=collections.Counter(json.loads(l)['motivo'] for l in open('salida/registros-dia.jsonl',encoding='utf-8') if json.loads(l)['resultado']=='reject'); print(c.most_common())"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "import json,collections; c=collections.Counter((json.loads(l)['servidor'],json.loads(l)['ts'][11:13]) for l in open('salida/registros-dia.jsonl',encoding='utf-8') if 'directorio' in json.loads(l)['motivo']); print(sorted(c.items()))"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Mira el tablero que imprime la solución: una fila cada 15 minutos con los pedidos, el porcentaje de rechazos, la latencia p95 y el motivo principal. Busca la primera fila marcada como anomalía.</span></li><li><span>Con el segundo comando, cuenta los rechazos del día por motivo.</span></li><li><span>Con el tercero, mira en qué servidor y a qué hora aparecen los rechazos por el directorio.</span></li><li><span>Al final del tablero, la solución clasifica cinco reclamos de «no me deja entrar»; compáralos con la tabla de la sección siguiente.</span></li></ol><p><b>Qué observar:</b> el día tiene 8301 autenticaciones y un rechazo normal de alrededor del 3,5 %, casi todo por contraseñas mal escritas. A las 10:30 aparece la anomalía: el rechazo sube al 12,8 % y la latencia p95 pasa de unos 45 ms a más de 4.000, con el motivo «tiempo de espera del directorio». El conteo del día da 218 rechazos por contraseña, 71 por el directorio, 60 por certificado vencido y 4 por código de segundo factor; los 71 del directorio son todos de <code>aaa-1</code>, entre las 10 y las 11 (25 y 46). Un solo servidor y una sola dependencia: el directorio que usa <code>aaa-1</code>, la misma historia del laboratorio «Tablero de un día».</p></div></section>
+<section><h2>Diagnosticar «no me deja entrar»</h2><div class="prose"><p>«No me deja entrar» es el reclamo más común del AAA y el que más se resuelve a ciegas: reiniciar la laptop, olvidar la red, volver a escribir la contraseña. Casi siempre la causa es una de cinco, y cada una deja una huella distinta en el registro del servidor:</p><div class="tbl"><table><thead><tr><th>Causa</th><th>Qué ve la persona</th><th>Qué dice el registro de <code>aaa-1</code></th><th>Qué se hace</th></tr></thead><tbody><tr><td><b>Certificado vencido</b> (de la laptop o del servidor)</td><td>Rechazo inmediato, o la laptop «no confía» en la red</td><td>Alerta TLS <code>certificate expired</code>; el intento termina a mitad del túnel</td><td>Renovar el certificado; revisar cuántos más vencen ese día</td></tr><tr><td><b>Reloj desfasado</b></td><td>Igual que un certificado vencido, o códigos TOTP que nunca sirven</td><td>Certificado «todavía no válido»; TOTP fuera de ventana; Kerberos o el dominio que rechazan</td><td>Sincronizar la hora (NTP) en la laptop, en el servidor o en el controlador del dominio</td></tr><tr><td><b>Clave cambiada</b></td><td>«Usuario o contraseña incorrectos»</td><td>Rechazo por contraseña; a menudo, muchos seguidos desde la misma MAC</td><td>La persona cambió la clave en el directorio y el teléfono o la laptop guardaron la vieja: actualizarla en el equipo; si hay muchos intentos, mirar si la cuenta se bloqueó</td></tr><tr><td><b>Política o VLAN</b></td><td>Se conecta, pero no navega o no llega a lo que necesita</td><td>Access-Accept con una VLAN o un grupo que no son los esperados, o con una VLAN que el switch no tiene</td><td>Revisar los grupos de la persona y la tabla de grupos a atributos; comprobar que la VLAN exista en ese equipo</td></tr><tr><td><b>Servidor inalcanzable</b></td><td>La conexión tarda y falla, sin mensaje claro</td><td>Nada: no hay ni una línea de ese equipo de red</td><td>Revisar la red de gestión, el secreto del equipo en <code>clients.conf</code> y la regla de respaldo del equipo</td></tr></tbody></table></div><p>El orden de las preguntas es el del recorrido del pedido, el mismo que el capítulo <a href="15-montar-los-servidores.html">Montar el AAA</a> usó para leer el modo de depuración: ¿llegó el pedido al servidor?, ¿encontró a la persona?, ¿falló el túnel o la credencial?, ¿qué contestó?, ¿qué hizo el equipo con la respuesta? Dos de las cinco causas, la VLAN inexistente y el servidor inalcanzable, se parecen mucho desde la laptop y son opuestas en el registro: una tiene un Access-Accept perfecto y la otra no tiene nada.</p></div><figure class="fig fig-esquema" id="16-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 500" style="min-width:760px" role="img" aria-label="Árbol de diagnóstico del reclamo no me deja entrar. Primera pregunta: hay una línea de ese equipo de red en el registro de aaa-1. Si no, rama de la red: secreto o dirección en clients.conf, red de gestión, cortafuegos. Si sí, segunda pregunta: fue un rechazo. Si fue rechazo, según el motivo: certificado vencido o desconocido, reloj, contraseña o cuenta bloqueada, sin grupo. Si fue aceptación, rama de la política: VLAN y grupo esperados y VLAN existente en el equipo.">
+  <defs>
+    <marker id="r162-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <rect x="360" y="12" width="240" height="44" rx="22" class="c-apl"/><text x="480" y="40" text-anchor="middle" class="t t-b">«No me deja entrar»</text>
+  <line x1="480" y1="56" x2="480" y2="78" class="ln" marker-end="url(#r162-fl)"/>
+  <rect x="300" y="80" width="360" height="50" rx="10" class="caja"/>
+  <text x="480" y="101" text-anchor="middle" class="t t-b">¿Hay una línea de ese equipo de red</text>
+  <text x="480" y="119" text-anchor="middle" class="t t-b">en el registro de aaa-1?</text>
+
+  
+  <path d="M300 105 H150 V158" class="ln" marker-end="url(#r162-fl)"/><text x="230" y="98" class="t t-b k-warm">no</text>
+  <rect x="30" y="160" width="240" height="120" rx="10" class="c-red"/>
+  <text x="150" y="184" text-anchor="middle" class="t t-b">La red no llega</text>
+  <text x="44" y="208" class="t">· dirección o secreto del equipo</text>
+  <text x="54" y="226" class="t">en clients.conf</text>
+  <text x="44" y="246" class="t">· red de gestión, cortafuegos</text>
+  <text x="44" y="266" class="t">· regla de respaldo del equipo</text>
+  <text x="150" y="304" text-anchor="middle" class="t t-m">Dato: ni una línea de ese NAS;</text>
+  <text x="150" y="322" text-anchor="middle" class="t t-m">a lo sumo, «unknown client»</text><text x="150" y="340" text-anchor="middle" class="t t-m">en el registro general</text>
+
+  
+  <path d="M660 105 H780 V158" class="ln" marker-end="url(#r162-fl)"/><text x="700" y="98" class="t t-b k-enl">sí</text>
+  <rect x="640" y="160" width="280" height="50" rx="10" class="caja"/>
+  <text x="780" y="190" text-anchor="middle" class="t t-b">¿El resultado fue un rechazo?</text>
+
+  
+  <path d="M700 210 V236 H480 V256" class="ln" marker-end="url(#r162-fl)"/><text x="590" y="230" class="t t-b k-warm">sí: mira el motivo</text>
+  <g>
+    <rect x="300" y="258" width="150" height="100" rx="10" class="c-tra"/><text x="375" y="282" text-anchor="middle" class="t t-b">Certificado</text><text x="375" y="304" text-anchor="middle" class="t">vencido o de una</text><text x="375" y="322" text-anchor="middle" class="t">autoridad desconocida</text><text x="375" y="344" text-anchor="middle" class="t t-mono">certificate expired</text>
+    <rect x="460" y="258" width="150" height="100" rx="10" class="c-tra"/><text x="535" y="282" text-anchor="middle" class="t t-b">Reloj</text><text x="535" y="304" text-anchor="middle" class="t">certificado «todavía</text><text x="535" y="322" text-anchor="middle" class="t">no válido»; TOTP</text><text x="535" y="344" text-anchor="middle" class="t">fuera de ventana</text>
+  </g>
+  <g>
+    <rect x="300" y="370" width="150" height="90" rx="10" class="c-tra"/><text x="375" y="394" text-anchor="middle" class="t t-b">Clave</text><text x="375" y="416" text-anchor="middle" class="t">contraseña vieja en</text><text x="375" y="434" text-anchor="middle" class="t">el equipo; cuenta</text><text x="375" y="452" text-anchor="middle" class="t">bloqueada</text>
+    <rect x="460" y="370" width="150" height="90" rx="10" class="c-tra"/><text x="535" y="394" text-anchor="middle" class="t t-b">Sin grupo</text><text x="535" y="416" text-anchor="middle" class="t">la persona no está en</text><text x="535" y="434" text-anchor="middle" class="t">ningún grupo con</text><text x="535" y="452" text-anchor="middle" class="t">acceso a esa puerta</text>
+  </g>
+
+  
+  <path d="M860 210 V256" class="ln" marker-end="url(#r162-fl)"/><text x="868" y="238" class="t t-b k-enl">no: aceptó</text>
+  <rect x="640" y="258" width="290" height="140" rx="10" class="c-enl"/>
+  <text x="785" y="282" text-anchor="middle" class="t t-b">La política</text>
+  <text x="654" y="306" class="t">· ¿la VLAN y el grupo de la respuesta</text>
+  <text x="664" y="324" class="t">son los esperados?</text>
+  <text x="654" y="346" class="t">· ¿existe esa VLAN en el switch</text>
+  <text x="664" y="364" class="t">o el punto de acceso?</text>
+  <text x="654" y="386" class="t">· ¿el filtro deja llegar a lo que busca?</text>
+  <text x="785" y="420" text-anchor="middle" class="t t-m">Dato: un Access-Accept perfecto</text>
+  <text x="785" y="438" text-anchor="middle" class="t t-m">y la persona igual sin red</text>
+
+  <text x="30" y="488" class="t t-m">Se pregunta en el orden del recorrido del pedido: ¿llegó?, ¿encontró a la persona?, ¿falló el túnel o la credencial?, ¿qué contestó?, ¿qué hizo el equipo?</text>
+</svg></div><figcaption><b>El árbol del «no me deja entrar».</b> Arriba, el reclamo. Primera pregunta: ¿hay una línea de ese equipo de red en el registro de <code>aaa-1</code>? Si no, la rama de la red: secreto o dirección del equipo en <code>clients.conf</code>, red de gestión, cortafuegos. Si sí, segunda pregunta: ¿el resultado fue un rechazo? Si fue un rechazo, se mira el motivo: certificado vencido o desconocido, reloj (certificado todavía no válido o TOTP fuera de ventana), contraseña o cuenta bloqueada, sin grupo. Si fue una aceptación, la rama de la política: ¿la VLAN y el grupo son los esperados?, ¿existe esa VLAN en el switch o el punto de acceso? En cada hoja, el dato del registro que la confirma.</figcaption></figure><div class="lab" id="16-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Diagnostica cinco reclamos</h3></div><p class="hint">Cinco personas de Fibra Ejemplo llaman a la mesa de ayuda. Para cada una tienes lo que dice y las líneas del registro de <code>aaa-1</code> de sus últimos intentos. Decide si es el certificado, la clave, el reloj, la política o la red, y mira qué dato del registro lo confirmaba.</p><style>
+[id="16-lab-2"] .d16b-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--paper);display:grid;gap:8px}
+[id="16-lab-2"] .d16b-card h4{margin:0;font:700 .92rem var(--f-display);color:var(--ink)}
+[id="16-lab-2"] .d16b-card q{font:italic 500 .9rem var(--f-body);color:var(--ink)}
+[id="16-lab-2"] .d16b-log{margin:0;padding:8px 10px;border-radius:8px;background:var(--card);border:1px solid var(--line);font:500 .74rem/1.55 var(--f-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+[id="16-lab-2"] .d16b-log mark{background:var(--mark);color:inherit}
+[id="16-lab-2"] .d16b-nav{display:flex;gap:6px;flex-wrap:wrap}
+[id="16-lab-2"] .d16b-nav button[aria-current="true"]{background:var(--accent);color:var(--card);border-color:var(--accent)}
+[id="16-lab-2"] .d16b-ops{display:flex;flex-wrap:wrap;gap:6px}
+</style>
+<div class="d16b-nav" id="d16b-nav" role="group" aria-label="Elegir reclamo"></div>
+<div class="d16b-card">
+  <h4 id="d16b-quien"></h4>
+  <q id="d16b-dice"></q>
+  <pre class="d16b-log" id="d16b-log" tabindex="0" aria-label="Registro de los últimos intentos"></pre>
+  <div class="d16b-ops btns" id="d16b-ops" role="group" aria-label="Elegir la causa"></div>
+  <label style="font:600 .82rem var(--f-display);color:var(--muted);display:flex;gap:6px;align-items:center"><input type="checkbox" id="d16b-pista"> Resaltar el dato que decide</label>
+</div>
+<div class="readout texto" id="d16b-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Revisa el reloj y el vencimiento de un certificado</h3></div><p>Dos de las cinco causas tienen que ver con el tiempo: certificados vencidos y relojes desfasados. Vas a mirar cómo está sincronizado el reloj de tu computadora y cuándo vence el certificado de un sitio público, con Python, que ya tienes instalado para el proyecto del curso. Solo lees: no cambias nada.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>w32tm /stripchart /computer:time.windows.com /samples:3 /dataonly</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "import ssl,socket; s=ssl.create_default_context().wrap_socket(socket.create_connection(('www.rfc-editor.org',443)),server_hostname='www.rfc-editor.org'); c=s.getpeercert(); print('desde:', c['notBefore']); print('hasta:', c['notAfter'])"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>sntp time.apple.com</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 -c "import ssl,socket; s=ssl.create_default_context().wrap_socket(socket.create_connection(('www.rfc-editor.org',443)),server_hostname='www.rfc-editor.org'); c=s.getpeercert(); print('desde:', c['notBefore']); print('hasta:', c['notAfter'])"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>timedatectl</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 -c "import ssl,socket; s=ssl.create_default_context().wrap_socket(socket.create_connection(('www.rfc-editor.org',443)),server_hostname='www.rfc-editor.org'); c=s.getpeercert(); print('desde:', c['notBefore']); print('hasta:', c['notAfter'])"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Con el primer comando, mira cuánto difiere tu reloj del de un servidor de hora público. En Windows y en macOS, la diferencia aparece en segundos (con signo: adelantado o atrasado); en Linux, <code>timedatectl</code> dice si el reloj está sincronizado (<code>System clock synchronized</code>) y con qué servicio.</span></li><li><span>Con el segundo, anota las fechas «desde» y «hasta» del certificado y cuántos días le quedan.</span></li><li><span>Piensa qué pasaría si el reloj de una laptop estuviera atrasado una semana con respecto a la fecha «desde» de un certificado recién emitido.</span></li></ol><p><b>Qué observar:</b> el reloj debería estar sincronizado con un servidor de hora y desviado, como mucho, unas fracciones de segundo. El certificado del sitio dura pocos meses: la web pasó a certificados cortos que se renuevan solos. En el Wi-Fi corporativo, los certificados de las laptops suelen durar uno o dos años, y si se emitieron todos el mismo día, vencen todos el mismo día. Un reloj atrasado hace que un certificado nuevo parezca «todavía no válido»: la misma falla, vista desde el otro lado.</p></div></section>
+<section><h2>Alta disponibilidad: dos servidores, réplicas del directorio y la regla de respaldo</h2><div class="prose"><p>Un solo servidor AAA es un <b>punto único de falla</b> (<i>single point of failure</i>): si se cae, nadie entra a nada. Fibra Ejemplo tiene dos de cada uno (<code>aaa-1</code> y <code>aaa-2</code>, <code>tacacs-1</code> y <code>tacacs-2</code>), en máquinas distintas y, idealmente, en salas distintas. La escala del RADIUS de banda ancha, con sus tormentas de reconexión cuando vuelve la luz, está en el curso «Automatizar el BNG», en <a href="https://aaramirez.github.io/automatizacion-del-bng/13-cuando-vuelve-la-luz.html" target="_blank" rel="noopener">Cuando vuelve la luz</a>; aquí los números son más chicos, pero las ideas son las mismas:</p><ul><li><b>Los dos servidores trabajan.</b> La mitad de los equipos de la sede tiene <code>aaa-1</code> como principal y la otra mitad, <code>aaa-2</code>. Así los dos se usan todos los días y cada uno es el respaldo del otro, en lugar de un respaldo que pasa el año ocioso y nadie sabe si funciona.</li><li><b>Los equipos saben quién está vivo.</b> Con <code>Status-Server</code> encendido (capítulo <a href="07-proxies-realms-y-radsec.html">Proxies, realms y RadSec</a>), un punto de acceso descubre que <code>aaa-1</code> se cayó sin gastar pedidos de personas reales.</li><li><b>El directorio también se duplica.</b> Dos servidores RADIUS que le preguntan al mismo directorio caen juntos si el directorio cae. Los directorios del mercado (Active Directory, OpenLDAP) se <b>replican</b>: cada controlador tiene una copia completa y se sincronizan entre sí. <code>aaa-1</code> le pregunta a la réplica más cercana y, si no contesta, a otra.</li><li><b>El servidor que no puede autenticar no dice que está vivo.</b> Si <code>aaa-1</code> no llega a ningún directorio, debe dejar de contestar los <code>Status-Server</code>, para que los equipos pasen a <code>aaa-2</code>. Un servidor que contesta «estoy vivo» y después rechaza a todos es peor que uno caído.</li><li><b>El segundo factor tiene su propio plan.</b> Si el servicio de segundo factor (en la nube, muchas veces) no responde, ¿la VPN deja entrar solo con contraseña o no deja entrar a nadie? Lo decide Irene con la dirección, por escrito, y con distinta respuesta para la VPN de los técnicos que para las consolas de los routers.</li></ul><p>Queda la última línea de defensa: la <b>regla de respaldo</b> en los propios equipos de red, para cuando ningún servidor responde. Los switches y los controladores de Wi-Fi de casi todos los fabricantes tienen alguna forma de ella:</p><ul><li><b>Una VLAN crítica</b> (<i>critical VLAN</i>): si RADIUS no responde, el puerto pasa a una VLAN limitada, por ejemplo con acceso solo al correo y a la intranet, en lugar de quedar cerrado.</li><li><b>Mantener lo que ya estaba</b>: las sesiones abiertas siguen; solo las nuevas esperan.</li><li><b>La cuenta local de emergencia</b> en los routers y switches, para entrar a la consola cuando <code>tacacs-1</code> y <code>tacacs-2</code> no responden (capítulo <a href="12-tacacs-plus.html">TACACS+</a>), guardada en sobre cerrado y con alarma cada vez que se usa.</li></ul></div><figure class="fig fig-arquitectura" id="16-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:760px" role="img" aria-label="Arquitectura del AAA de la sede duplicado. A la izquierda, los equipos de red en dos grupos: la mitad con aaa-1 como principal y la otra mitad con aaa-2, y abajo los routers y switches con tacacs-1 y tacacs-2. En el centro, en la red de gestión 10.10.0.0/16, los cuatro servidores en dos salas. A la derecha, dos réplicas del directorio que se sincronizan y el servicio de segundo factor. Líneas sólidas para el camino normal y punteadas para el respaldo. Abajo, la regla de cada equipo cuando nadie responde: VLAN crítica, sesiones que se mantienen y cuenta local de emergencia.">
+  <defs>
+    <marker id="r163-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <rect x="10" y="36" width="250" height="360" rx="12" class="d-casa"/>
+  <text x="135" y="26" text-anchor="middle" class="t t-b k-casa">EQUIPOS DE RED DE LA SEDE</text>
+  <rect x="290" y="36" width="380" height="360" rx="12" class="d-oper"/>
+  <text x="480" y="26" text-anchor="middle" class="t t-b k-oper">RED DE GESTIÓN 10.10.0.0/16</text>
+  <rect x="700" y="36" width="250" height="360" rx="12" class="d-sis"/>
+  <text x="825" y="26" text-anchor="middle" class="t t-b k-sis">IDENTIDADES</text>
+
+  <rect x="30" y="70" width="210" height="56" rx="10" class="caja"/><text x="135" y="94" text-anchor="middle" class="t t-b">Grupo A</text><text x="135" y="114" text-anchor="middle" class="t t-m">AP y switches, pisos 1 y 2</text>
+  <rect x="30" y="170" width="210" height="56" rx="10" class="caja"/><text x="135" y="194" text-anchor="middle" class="t t-b">Grupo B</text><text x="135" y="214" text-anchor="middle" class="t t-m">AP y switches, pisos 3 y 4</text>
+  <rect x="30" y="300" width="210" height="56" rx="10" class="caja"/><text x="135" y="324" text-anchor="middle" class="t t-b">Routers, switches, OLT</text><text x="135" y="344" text-anchor="middle" class="t t-m">150 equipos de la red</text>
+
+  <rect x="310" y="54" width="160" height="40" rx="8" class="caja"/><text x="390" y="79" text-anchor="middle" class="t t-m">SALA 1</text>
+  <rect x="490" y="54" width="160" height="40" rx="8" class="caja"/><text x="570" y="79" text-anchor="middle" class="t t-m">SALA 2</text>
+  <rect x="320" y="110" width="140" height="56" rx="10" class="c-apl"/><text x="390" y="134" text-anchor="middle" class="t t-b">aaa-1</text><text x="390" y="154" text-anchor="middle" class="t">RADIUS</text>
+  <rect x="500" y="170" width="140" height="56" rx="10" class="c-apl"/><text x="570" y="194" text-anchor="middle" class="t t-b">aaa-2</text><text x="570" y="214" text-anchor="middle" class="t">RADIUS</text>
+  <rect x="320" y="296" width="140" height="56" rx="10" class="c-tra"/><text x="390" y="320" text-anchor="middle" class="t t-b">tacacs-1</text><text x="390" y="340" text-anchor="middle" class="t">TACACS+</text>
+  <rect x="500" y="296" width="140" height="56" rx="10" class="c-tra"/><text x="570" y="320" text-anchor="middle" class="t t-b">tacacs-2</text><text x="570" y="340" text-anchor="middle" class="t">TACACS+</text>
+
+  <rect x="740" y="90" width="170" height="56" rx="10" class="c-red"/><text x="825" y="114" text-anchor="middle" class="t t-b">dir-1</text><text x="825" y="134" text-anchor="middle" class="t">réplica del directorio</text>
+  <rect x="740" y="200" width="170" height="56" rx="10" class="c-red"/><text x="825" y="224" text-anchor="middle" class="t t-b">dir-2</text><text x="825" y="244" text-anchor="middle" class="t">réplica del directorio</text>
+  <path d="M800 146 V198 M850 198 V146" class="ln s-red" style="stroke-width:2"/>
+  <text x="860" y="178" class="t k-red">se copian</text>
+  <rect x="740" y="300" width="170" height="56" rx="10" class="c-enl"/><text x="825" y="324" text-anchor="middle" class="t t-b">Segundo factor</text><text x="825" y="344" text-anchor="middle" class="t">servicio (nube)</text>
+
+  
+  <line x1="240" y1="98" x2="318" y2="130" class="ln" style="stroke-width:2.4" marker-end="url(#r163-fl)"/>
+  <line x1="240" y1="198" x2="498" y2="198" class="ln" style="stroke-width:2.4" marker-end="url(#r163-fl)"/>
+  
+  <path d="M240 104 C320 102 480 96 540 168" class="ln ln-d" style="stroke-width:1.8" marker-end="url(#r163-fl)"/>
+  <path d="M240 186 C290 170 300 160 318 152" class="ln ln-d" style="stroke-width:1.8" marker-end="url(#r163-fl)"/>
+  <line x1="240" y1="324" x2="318" y2="324" class="ln" style="stroke-width:2.4" marker-end="url(#r163-fl)"/>
+  <path d="M240 340 C330 380 440 372 520 354" class="ln ln-d" style="stroke-width:1.8" marker-end="url(#r163-fl)"/>
+  
+  <line x1="460" y1="124" x2="738" y2="116" class="ln s-red" style="stroke-width:2"/>
+  <line x1="640" y1="204" x2="738" y2="224" class="ln s-red" style="stroke-width:2"/>
+  <path d="M640 216 C700 240 700 318 738 326" class="ln s-enl" style="stroke-width:2"/>
+  <path d="M420 166 C430 270 640 290 738 318" class="ln s-enl" style="stroke-width:2"/>
+
+  
+  <line x1="30" y1="418" x2="80" y2="418" class="ln" style="stroke-width:2.4"/><text x="90" y="423" class="t">principal</text>
+  <line x1="190" y1="418" x2="240" y2="418" class="ln ln-d" style="stroke-width:1.8"/><text x="250" y="423" class="t">respaldo</text>
+  <rect x="30" y="440" width="900" height="66" rx="10" class="caja"/>
+  <text x="46" y="464" class="t t-b">Si nadie responde:</text>
+  <text x="46" y="486" class="t">switches → VLAN crítica limitada · puntos de acceso → las sesiones abiertas siguen · routers → cuenta local de emergencia,</text>
+  <text x="46" y="502" class="t">en sobre cerrado y con alarma cada vez que se usa.</text>
+</svg></div><figcaption><b>El AAA de la sede, duplicado.</b> A la izquierda, los equipos de red de la sede en dos grupos: la mitad con <code>aaa-1</code> como principal y la otra mitad con <code>aaa-2</code>; en la franja de abajo, los routers y switches con <code>tacacs-1</code> y <code>tacacs-2</code>. En el centro, en la red de gestión <code>10.10.0.0/16</code>, los cuatro servidores, en dos salas. A la derecha, dos réplicas del directorio que se sincronizan entre sí, y el servicio de segundo factor. Las flechas sólidas son el camino normal; las punteadas, el respaldo. Abajo, en cada equipo de red, la regla para cuando nadie responde: VLAN crítica en los switches, sesiones que se mantienen en los puntos de acceso y la cuenta local de emergencia en los routers.</figcaption></figure></section>
+<section><h2>La mañana del lunes: todos a la vez, y los certificados que vencen el mismo día</h2><div class="prose"><p>Volvamos al lunes. La sede de Fibra Ejemplo tiene un pico todos los lunes: entre las 7:50 y las 8:20 llegan unas 250 personas, cada una con una laptop y un teléfono que se conectan solos al entrar al edificio. Con EAP-TLS, cada conexión son entre 6 y 10 idas y vueltas entre el punto de acceso y <code>aaa-1</code>, más una consulta al directorio. Repartidas en media hora, son 500 autenticaciones: menos de una por segundo, nada para un servidor actual. El problema aparece cuando se juntan. Si el controlador del Wi-Fi se reinicia a las 8:05, o se corta y vuelve la red de un piso, todos esos equipos se reconectan en el mismo minuto: ocho o diez autenticaciones por segundo, cada una con su consulta al directorio, y muchas más si en lugar de una sede son varias.</p><p>El cuello de botella casi nunca es el procesador del servidor RADIUS: es <b>lo que el servidor espera</b>. Si el directorio tarda 200 milisegundos por consulta y <code>aaa-1</code> tiene 10 conexiones abiertas con él, no puede hacer más de 50 consultas por segundo, por más rápido que sea. Los pedidos se encolan, cada uno tarda más y, si la espera pasa el tiempo de espera del punto de acceso, el punto de acceso reintenta, lo que agrega más pedidos a la cola. Es la misma espiral de la tormenta de sesiones de la banda ancha, en pequeño.</p><p>La causa del lunes de Graciela fue otra, y es un clásico: <b>los certificados que vencen el mismo día</b>. Un año antes, cuando la sede pasó a EAP-TLS, la herramienta de administración de equipos emitió en una sola tarde los certificados de las laptops del tercer y cuarto piso, con un año de vigencia. Vencieron todos el domingo a la noche. La renovación automática debía haberlos reemplazado un mes antes, pero esas laptops no se conectaban a la red de administración desde que esos pisos trabajan más desde casa. El registro de <code>aaa-1</code> lo decía en cada línea: <code>certificate expired</code>, siempre las mismas cuarenta MAC, desde las 7:52.</p><p>La corrección inmediata fue dejar entrar a esas laptops a la red de invitados para que alcanzaran el servidor de certificados y se renovaran. La corrección de fondo tiene tres partes que conviene copiar:</p><ul><li><b>Repartir los vencimientos.</b> Emitir los certificados con vigencias escalonadas, para que nunca venzan cientos el mismo día.</li><li><b>Vigilar lo que va a vencer.</b> Una alarma con los certificados que vencen en los próximos 30 días, por equipo, y otra para el certificado del propio servidor, que si vence deja afuera a todos.</li><li><b>Probar el lunes antes del lunes.</b> Con las herramientas del capítulo <a href="15-montar-los-servidores.html">Montar el AAA</a>, una prueba de carga que simule 250 llegadas en media hora, con el directorio lento y con un servidor apagado.</li></ul></div><div class="lab" id="16-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El lunes a las 8</h3></div><p class="hint">Sube el número de empleados que llegan entre las 7:50 y las 8:20, júntalos en pocos minutos (como si el controlador del Wi-Fi se reiniciara), quita un servidor, haz lento el directorio o haz vencer un grupo de certificados. Mira la latencia de <code>aaa-1</code> y <code>aaa-2</code>, los reintentos de los puntos de acceso, los rechazos y cuántas personas se quedan afuera, minuto a minuto.</p><style>
+[id="16-lab-3"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="16-lab-3"] .d16c-s{fill:var(--muted);font-size:11.5px}
+[id="16-lab-3"] .d16c-t{fill:var(--ink);font-size:12.5px;font-weight:700}
+[id="16-lab-3"] .d16c-eje{stroke:var(--line);stroke-width:1}
+[id="16-lab-3"] .d16c-ok{fill:var(--good)}
+[id="16-lab-3"] .d16c-re{fill:var(--c-tra)}
+[id="16-lab-3"] .d16c-rj{fill:var(--warm)}
+[id="16-lab-3"] .d16c-lat{stroke:var(--accent);stroke-width:2.5;fill:none}
+[id="16-lab-3"] .d16c-lim{stroke:var(--warm);stroke-width:1.5;stroke-dasharray:5 4}
+</style>
+<div class="ctls">
+  <label class="ctl">Empleados que llegan <output id="d16c-nv">250</output><input type="range" id="d16c-n" min="50" max="900" step="25" value="250" aria-label="Empleados que llegan"></label>
+  <label class="ctl">Se conectan en <output id="d16c-jv">30 min</output><input type="range" id="d16c-j" min="0" max="4" step="1" value="0" aria-label="En cuántos minutos se conectan todos"></label>
+  <label class="ctl">Tiempo de cada consulta al directorio <output id="d16c-dv">10 ms</output><input type="range" id="d16c-d" min="0" max="9" step="1" value="1" aria-label="Tiempo de cada consulta al directorio"></label>
+  <label class="ctl">Certificados que vencieron anoche <output id="d16c-cv">0 %</output><input type="range" id="d16c-c" min="0" max="40" step="5" value="0" aria-label="Porcentaje de laptops con el certificado vencido"></label>
+</div>
+<div class="opciones">
+  <label>Servidores que responden
+    <select id="d16c-srv">
+      <option value="2">aaa-1 y aaa-2</option>
+      <option value="1">Solo aaa-2 (aaa-1 apagado)</option>
+    </select></label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="d16c-svg" viewBox="0 0 640 300" role="img" aria-label="Minuto a minuto de 7:50 a 8:20: barras con las autenticaciones atendidas, los rechazos y los reintentos, y una línea con la espera en los servidores"></svg></div>
+<div class="readout texto" id="d16c-out" aria-live="polite"></div>
+<p class="hint">Modelo simplificado: cada persona trae una laptop y un teléfono; cada autenticación EAP-TLS hace una consulta al directorio por una de las 10 conexiones que cada servidor tiene abiertas con él, y cada servidor atiende hasta 150 autenticaciones por segundo de procesador. Si un pedido espera más de 5 s, el punto de acceso lo da por perdido y reintenta, pero el servidor igual lo procesa; después de tres intentos el equipo deja de probar. Las laptops con el certificado vencido reintentan cada 30 s. «Se conectan en 1 min» es, por ejemplo, el controlador de Wi-Fi que se reinicia a las 8:05.</p></div></section>
+<section><h2>Seguridad del propio AAA</h2><div class="prose"><p>El servidor AAA decide quién entra a toda la red, así que quien lo controla controla todo. Su seguridad se resume en una lista que Irene revisa cada trimestre, y que junta lo que el curso fue diciendo capítulo por capítulo:</p><ul><li><b>Red de gestión.</b> <code>aaa-1</code>, <code>aaa-2</code>, <code>tacacs-1</code> y <code>tacacs-2</code> viven en la red de gestión <code>10.10.0.0/16</code>, y solo los equipos de red y los administradores llegan a sus puertos. Un cortafuegos delante deja pasar RADIUS solo desde los clientes declarados, TACACS+ solo desde los routers y la administración solo desde las máquinas del equipo de Irene.</li><li><b><code>Message-Authenticator</code> exigido en todos los clientes</b> y <code>limit_proxy_state</code>, la corrección de Blast-RADIUS (capítulo <a href="05-el-secreto-compartido.html">El secreto compartido y sus grietas</a>), con un contador de pedidos sin firma que debe valer cero.</li><li><b>RadSec donde se pueda.</b> Todo RADIUS que cruce una red que no es de Fibra Ejemplo (los puntos de Wi-Fi de las plazas hacia OpenRoaming, un servicio de segundo factor en la nube) va dentro de TLS (capítulo <a href="07-proxies-realms-y-radsec.html">Proxies, realms y RadSec</a>).</li><li><b>Secretos únicos y rotados.</b> Un secreto por equipo, largo y al azar, guardado en un gestor de secretos y no en una planilla; rotado cuando sale alguien del equipo que lo conocía y, en cualquier caso, con un calendario.</li><li><b>Certificados con dueño y fecha.</b> El certificado del servidor, la autoridad que firma los de las laptops y las claves privadas, con una persona responsable, un inventario de vencimientos y un procedimiento de renovación probado.</li><li><b>Mínimo privilegio en el directorio.</b> La cuenta de servicio de <code>aaa-1</code> solo lee, solo en las ramas que necesita, y no puede iniciar sesión en ninguna computadora.</li><li><b>Los administradores del AAA, con su propio AAA.</b> Entrar a <code>aaa-1</code> exige segundo factor y queda registrado; cambiar una política pasa por revisión, como cualquier cambio de código (las configuraciones se guardan en un repositorio).</li><li><b>TACACS+ cifrado de verdad.</b> El cifrado clásico de TACACS+ es débil (capítulo <a href="12-tacacs-plus.html">TACACS+</a>); donde los equipos lo admitan, TACACS+ sobre TLS 1.3, y mientras tanto, la red de gestión aislada.</li></ul><p>Los temas generales de la seguridad informática (gestión de vulnerabilidades, endurecimiento de servidores, respuesta a incidentes) están en el curso <a href="https://aaramirez.github.io/seguridad-informatica/temario.html" target="_blank" rel="noopener">Seguridad informática</a>.</p></div></section>
+<section><h2>Auditoría y datos personales: qué se guarda de cada conexión y por cuánto tiempo</h2><div class="prose"><p>El registro de un sistema AAA es, también, un registro de personas: quién se conectó, desde qué equipo, en qué piso, a qué hora, cuánto tiempo y cuánto tráfico. Con la contabilidad del Wi-Fi se puede reconstruir dónde estuvo cada empleado durante el día; con la de la VPN, desde qué dirección trabajó cada técnico. Eso es valioso ante un incidente de seguridad y es, a la vez, un dato personal que hay que cuidar.</p><p>Las reglas de protección de datos de cada país cambian en el detalle, pero comparten principios que se aplican directamente al AAA. El curso <a href="https://aaramirez.github.io/proteccion-de-datos/temario.html" target="_blank" rel="noopener">Protección de datos</a> los trata en general; aquí, cómo se traducen:</p><ul><li><b>Finalidad.</b> El registro existe para la seguridad de la red y para resolver problemas, y se dice así en la política interna que conocen los empleados. No se usa para controlar horarios de trabajo sin que esa finalidad se haya decidido y comunicado aparte.</li><li><b>Minimización.</b> Se guarda lo que sirve: identidad, equipo, MAC, punto de acceso, horas, resultado y motivo. No las URL visitadas, que el AAA ni siquiera ve, ni las contraseñas, ni las claves de sesión.</li><li><b>Plazo.</b> Cada tipo de registro tiene un plazo de conservación escrito, y al vencer se borra o se agrega (por ejemplo, contar conexiones por piso y por hora, sin nombres). Un ejemplo razonable: los registros detallados, unos meses; los de las consolas de los equipos de red, más tiempo, porque son la evidencia de quién cambió qué.</li><li><b>Acceso.</b> Pocos pueden consultar los registros con nombres, y cada consulta queda, a su vez, registrada.</li><li><b>Exactitud y seguridad.</b> Los registros se guardan con la hora sincronizada y fuera de los propios servidores AAA, para que nadie que comprometa <code>aaa-1</code> pueda borrar sus huellas.</li></ul><p>En los lugares donde el AAA atiende a personas de afuera, como los puntos de Wi-Fi de las plazas que Fibra Ejemplo suma a OpenRoaming (capítulo <a href="11-federaciones.html">eduroam y OpenRoaming</a>), el cuidado es mayor: la identidad suele venir anónima o con un identificador opaco como <code>Chargeable-User-Identity</code>, y conviene guardarla así.</p></div></section>
+<section><h2>La hoja de ruta de Fibra Ejemplo</h2><div class="prose"><p>Con todo el curso a la vista, Irene escribe el plan de los próximos dos años. No se puede hacer todo a la vez, así que el orden lo decide el riesgo: primero lo que hoy está más expuesto y cuesta menos cerrar.</p><ol class="steps"><li><span><b>Primer trimestre: cerrar lo que ya está abierto.</b> Exigir <code>Message-Authenticator</code> y <code>limit_proxy_state</code> en cada cliente de <code>aaa-1</code> y <code>aaa-2</code>, empezando por los que ya firman; actualizar o reemplazar los equipos que no saben firmar. Encender <code>Status-Server</code>. Poner el tablero y las alarmas de este capítulo, incluido el inventario de certificados por vencer.</span></li><li><span><b>Primer semestre: las consolas.</b> Terminar el paso de los 150 equipos de red a TACACS+ con <code>tacacs-1</code> y <code>tacacs-2</code>, con autorización por comando y contabilidad, y retirar la clave de administrador compartida. Cuenta local de emergencia en sobre cerrado.</span></li><li><span><b>Primer año: el Wi-Fi.</b> Pasar las laptops y los teléfonos de la empresa a EAP-TLS con certificados escalonados; dejar PEAP solo para lo que todavía no tiene certificado, con validación obligatoria del servidor, y apagarlo al final del año. Las impresoras y cámaras, por MAB con perfilado, en su VLAN.</span></li><li><span><b>Primer año: la VPN.</b> Segundo factor con coincidencia de números, tiempos de espera ajustados y límites de intentos; evaluar el paso a un proveedor de identidad único para la VPN y las aplicaciones web.</span></li><li><span><b>Segundo año: RadSec y TACACS+ con TLS.</b> RadSec hacia OpenRoaming y hacia todo servicio externo; RadSec dentro de la sede para los equipos que lo admitan, con una pasarela para los que no. TACACS+ sobre TLS 1.3 en los routers que lo soporten.</span></li><li><span><b>Siempre: el laboratorio.</b> Cada cambio de esta lista se ensaya antes en el laboratorio del capítulo <a href="15-montar-los-servidores.html">Montar el AAA</a>, con su batería de pruebas, y se despliega por grupos de equipos, no todos a la vez.</span></li></ol></div><figure class="fig fig-esquema" id="16-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 400" style="min-width:760px" role="img" aria-label="Hoja de ruta del AAA de Fibra Ejemplo en dos años, con cuatro carriles: RADIUS, Wi-Fi y cable, VPN y consolas. Primer trimestre: Message-Authenticator exigido, Status-Server y tablero. Primer semestre: TACACS+ en los 150 equipos y fin de la clave compartida. Primer año: EAP-TLS con certificados escalonados y PEAP solo con validación; segundo factor con coincidencia de números en la VPN. Segundo año: RadSec hacia afuera y dentro de la sede, y TACACS+ sobre TLS 1.3. Debajo, una franja continua: cada cambio pasa antes por el laboratorio y se despliega por grupos.">
+  
+  <line x1="170" y1="40" x2="940" y2="40" class="ln"/>
+  <g class="t t-b t-m">
+    <text x="170" y="30">Trimestre 1</text><text x="363" y="30">Semestre 1</text><text x="555" y="30">Año 1</text><text x="748" y="30">Año 2</text>
+  </g>
+  <path d="M362 36v8M555 36v8M748 36v8" class="ln"/>
+  
+  <g class="t t-b">
+    <text x="20" y="84">RADIUS</text><text x="20" y="154">Wi-Fi y cable</text><text x="20" y="224">VPN</text><text x="20" y="294">Consolas</text>
+  </g>
+  <path d="M20 110H940M20 180H940M20 250H940M20 320H940" class="ln ln-d" style="stroke-width:1"/>
+
+  <rect x="170" y="58" width="185" height="44" rx="8" class="c-apl"/><text x="180" y="77" class="t t-b">Message-Authenticator</text><text x="180" y="94" class="t">exigido · Status-Server</text>
+  <rect x="750" y="58" width="185" height="44" rx="8" class="c-apl"/><text x="760" y="77" class="t t-b">RadSec</text><text x="760" y="94" class="t">hacia afuera y en la sede</text>
+  <rect x="362" y="58" width="185" height="44" rx="8" class="caja"/><text x="372" y="77" class="t t-b">Tablero y alarmas</text><text x="372" y="94" class="t">certificados por vencer</text>
+
+  <rect x="362" y="128" width="380" height="44" rx="8" class="c-enl"/><text x="372" y="147" class="t t-b">EAP-TLS con certificados escalonados</text><text x="372" y="164" class="t">PEAP solo con validación; se apaga al final del año</text>
+  <rect x="750" y="128" width="185" height="44" rx="8" class="c-enl"/><text x="760" y="147" class="t t-b">MAB con perfilado</text><text x="760" y="164" class="t">impresoras y cámaras</text>
+
+  <rect x="362" y="198" width="380" height="44" rx="8" class="c-red"/><text x="372" y="217" class="t t-b">Segundo factor con coincidencia de números</text><text x="372" y="234" class="t">tiempos de espera ajustados · límite de intentos</text>
+  <rect x="750" y="198" width="185" height="44" rx="8" class="c-red"/><text x="760" y="217" class="t t-b">Proveedor de identidad</text><text x="760" y="234" class="t">único (a evaluar)</text>
+
+  <rect x="170" y="268" width="378" height="44" rx="8" class="c-tra"/><text x="180" y="287" class="t t-b">TACACS+ en los 150 equipos</text><text x="180" y="304" class="t">fin de la clave compartida · cuenta de emergencia</text>
+  <rect x="750" y="268" width="185" height="44" rx="8" class="c-tra"/><text x="760" y="287" class="t t-b">TACACS+ sobre TLS 1.3</text><text x="760" y="304" class="t">donde el equipo lo admita</text>
+
+  <rect x="170" y="340" width="765" height="40" rx="8" class="caja"/>
+  <text x="552" y="365" text-anchor="middle" class="t">Siempre: cada cambio pasa antes por el laboratorio y se despliega por grupos de equipos</text>
+</svg></div><figcaption><b>La hoja de ruta del AAA de Fibra Ejemplo.</b> Una línea de tiempo de dos años, de izquierda a derecha, con cuatro carriles: protocolo (RADIUS), Wi-Fi y cable, VPN y consolas. En el primer trimestre, en el carril de RADIUS, «Message-Authenticator exigido, Status-Server y tablero». En el primer semestre, en consolas, «TACACS+ en los 150 equipos y fin de la clave compartida». Durante el primer año, en Wi-Fi, «EAP-TLS con certificados escalonados; PEAP solo con validación» y, en VPN, «segundo factor con coincidencia de números». En el segundo año, «RadSec hacia afuera y dentro de la sede» y «TACACS+ sobre TLS 1.3». Debajo de todo, una franja continua: «cada cambio pasa antes por el laboratorio y se despliega por grupos».</figcaption></figure><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región tenía su RADIUS corporativo y su TACACS+ en dos máquinas virtuales que corrían en el mismo servidor físico, con el directorio en un tercer equipo. Una actualización del firmware de ese servidor físico, hecha un sábado a la mañana, dejó las dos máquinas apagadas durante dos horas. Ningún empleado notó nada en el Wi-Fi, porque era sábado; pero el NOC no pudo entrar a la consola de ningún router durante una falla de un enlace troncal, porque nadie recordaba dónde estaba la cuenta local de emergencia. El operador separó los servidores en dos equipos físicos en salas distintas, guardó las cuentas de emergencia en un gestor de secretos con acceso de guardia y agregó una prueba trimestral: apagar un servidor a propósito, en horario de oficina, y mirar qué pasa.</p></div><div class="ml"><b>En la práctica</b><p>Un tablero del AAA no necesita veinte gráficas. Con cuatro números se detecta casi todo: autenticaciones por minuto por puerta (comparadas con el mismo día de la semana anterior), rechazos por motivo, latencia p95 de <code>aaa-1</code> y <code>aaa-2</code> junto con la del directorio, y certificados que vencen en los próximos 30 días. Cuando uno de esos números se mueve sin explicación, el registro dice por qué; cuando se mueven todos a la vez, mira primero lo que comparten: el directorio, la red de gestión o la hora.</p></div><div class="prose"><p>La idea con la que cierra este capítulo, y el curso: <b>el AAA es la llave de toda la red: se mide, se duplica, se protege y se audita como el sistema más crítico que es.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué el tablero del AAA corporativo muestra el tiempo del directorio al lado de la latencia del servidor RADIUS?</summary><p>Porque cada autenticación hace una o más consultas al directorio y el servidor espera esas respuestas: si el directorio tarda, el servidor parece lento aunque no lo sea. Si las dos líneas suben juntas, el problema está en el directorio.</p></details><details><summary>¿Qué cuatro campos permiten seguir un intento desde el punto de acceso hasta el directorio?</summary><p>El equipo de red por donde entró, la dirección MAC del equipo (Calling-Station-Id), las dos identidades (la externa, anónima, y la interna, real) y el identificador de sesión que el servidor pone en Class y que vuelve en la contabilidad.</p></details><details><summary>Una persona se conecta al Wi-Fi pero no navega, y el registro de <code>aaa-1</code> muestra un Access-Accept. ¿Qué causa descartas y dónde miras?</summary><p>Se descartan el certificado, la clave, el reloj y el servidor inalcanzable, porque la autenticación funcionó. Se mira la política: si la VLAN o el grupo de la respuesta son los esperados y si esa VLAN existe en el switch o el punto de acceso.</p></details><details><summary>¿Por qué un servidor AAA que no llega al directorio debería dejar de contestar los Status-Server?</summary><p>Porque si sigue diciendo «estoy vivo», los equipos de red le siguen mandando pedidos y él rechaza o no contesta a todos, en lugar de pasar al otro servidor. Uno que dice estar vivo y no autentica es peor que uno caído.</p></details><details><summary>¿Qué tres cambios evitan que se repita el lunes de los certificados vencidos?</summary><p>Repartir los vencimientos con vigencias escalonadas, vigilar con una alarma los certificados que vencen en los próximos 30 días (y el del propio servidor) y probar el pico del lunes con una prueba de carga antes de que pase.</p></details><details><summary>¿Por qué los registros del AAA se guardan fuera de los propios servidores AAA?</summary><p>Para que quien comprometa <code>aaa-1</code> no pueda borrar sus huellas, y para que la evidencia sobreviva aunque el servidor se pierda.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un percentil como el p95 o el p99 y por qué se usa en lugar del promedio para medir la latencia?<small>Pista: busca «latencia percentil p99 promedio engañoso».</small></li><li>¿Qué es la teoría de colas y qué dice la fórmula de Little sobre la relación entre llegadas, espera y pedidos en cola?<small>Pista: busca «ley de Little teoría de colas».</small></li><li>¿Cómo funciona la replicación entre controladores de dominio de Active Directory y qué es un sitio de AD?<small>Pista: busca «Active Directory replication sites».</small></li><li>¿Qué es un gestor de secretos y cómo rota claves de forma automática?<small>Pista: busca «secrets manager rotación automática HashiCorp Vault».</small></li><li>¿Por qué los certificados de los sitios web pasaron de durar varios años a pocos meses, y qué decidió el CA/Browser Forum?<small>Pista: busca «CA/Browser Forum certificate lifetime 47 days».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://github.com/FreeRADIUS/freeradius-server/blob/v3.2.x/raddb/mods-available/linelog" target="_blank" rel="noopener">El módulo linelog de FreeRADIUS 3.2, mods-available/linelog (inglés) <small>código</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5997" target="_blank" rel="noopener">RFC 5997: uso de Status-Server en RADIUS (inglés) <small>norma</small></a><a class="vid" href="https://aaramirez.github.io/automatizacion-del-bng/16-operar-y-elegir.html" target="_blank" rel="noopener">Operar y elegir, capítulo 16 de Automatizar el BNG <small>lectura</small></a><a class="vid" href="https://aaramirez.github.io/automatizacion-del-bng/13-cuando-vuelve-la-luz.html" target="_blank" rel="noopener">Cuando vuelve la luz: escala y alta disponibilidad de RADIUS, capítulo 13 de Automatizar el BNG <small>lectura</small></a><a class="vid" href="https://sre.google/sre-book/monitoring-distributed-systems/" target="_blank" rel="noopener">Monitoreo de sistemas distribuidos, del libro de SRE de Google (inglés) <small>lectura</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const N=96, hh=i=>String(Math.floor(i/4)).padStart(2,'0')+':'+String((i%4)*15).padStart(2,'0');
+  const g=(x,m,s)=>Math.exp(-((x-m)*(x-m))/(2*s*s));
+  // datos deterministas: el problema empieza a las 10:30 (i=42) en el directorio y se corrige a las 12:15 (i=49)
+  const D={sede:[],vpn:[],con:[],rc:[],rcert:[],rmfa:[],rgr:[],lat:[],dir:[],mfa:[],eap:[]};
+  for(let i=0;i<N;i++){
+    const h=i/4, ruido=Math.sin(i*1.7)*0.06+Math.cos(i*0.9)*0.04;
+    const prob=(i>=42&&i<49)?Math.min(1,(i-41)/3):0; // intensidad del problema en el directorio
+    const prob2=(i>=43&&i<50)?Math.min(1,(i-42)/3):0; // lo que viene detrás, un tramo después
+    D.sede.push(Math.max(0.2,(0.3+9*g(h,8.1,0.45)+3*g(h,13.6,0.5)+1.5*(h>8.5&&h<18?1:0))*(1+ruido)));
+    D.vpn.push(Math.max(0.05,(0.1+2.2*g(h,7.6,0.6)+0.8*(h>7&&h<18?1:0)+0.6*g(h,13,0.6))*(1+ruido)));
+    D.con.push(Math.max(0.05,(0.25+0.5*(h>8&&h<19?1:0))*(1+ruido)));
+    const dir=8+3*ruido*10+prob*420;
+    D.dir.push(Math.max(4,dir));
+    D.lat.push(Math.max(15,30+5*ruido*10+prob2*900));
+    D.mfa.push(Math.max(3,6+2*ruido*5));
+    D.eap.push(Math.max(1,(D.sede[i]*0.8)+prob2*D.sede[i]*16));
+    D.rc.push(Math.max(0,0.6+0.3*Math.sin(i*2.3)+0.2*D.sede[i]*0.3));
+    D.rcert.push(0.2+0.1*Math.cos(i*1.1));
+    D.rmfa.push(Math.max(0,0.15+(i>=44&&i<50?prob2*2.4*D.vpn[i]/1.2:0)));
+    D.rgr.push(0.1);
+  }
+  const PAN=[
+    {t:'Pedidos por segundo por puerta',s:[['sede','d16a-l1','sede'],['vpn','d16a-l2','VPN'],['con','d16a-l3','consolas']],u:'/s'},
+    {t:'Rechazos por minuto, por motivo',s:[['rc','d16a-l1','clave'],['rcert','d16a-l3','certif.'],['rmfa','d16a-l4','2.º factor'],['rgr','d16a-l2','sin grupo']],u:'/min'},
+    {t:'Latencia p95 de aaa-1',s:[['lat','d16a-l1','aaa-1']],u:' ms'},
+    {t:'Tiempo p95 del directorio',s:[['dir','d16a-l2','directorio']],u:' ms'},
+    {t:'Tiempo p95 del segundo factor',s:[['mfa','d16a-l3','2.º factor']],u:' s'},
+    {t:'Sesiones EAP a medio terminar',s:[['eap','d16a-l4','EAP a medias']],u:''}
+  ];
+  const X=i=>60+i/(N-1)*560;
+  function pintar(){
+    const c=+$('#d16a-h').value;$('#d16a-hv').textContent=hh(c);
+    let h='';
+    PAN.forEach((p,k)=>{
+      const y0=12+k*84, H=44;
+      let max=0;p.s.forEach(s=>D[s[0]].forEach(v=>max=Math.max(max,v)));max*=1.1;
+      h+='<text x="60" y="'+(y0+4)+'" class="d16a-t">'+p.t+'</text>';
+      h+='<line x1="60" y1="'+(y0+26+H)+'" x2="620" y2="'+(y0+26+H)+'" class="d16a-eje"/>';
+      p.s.forEach(([key,cls])=>{h+='<path class="'+cls+'" d="'+D[key].map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+(y0+26+H-v/max*H).toFixed(1)).join('')+'"/>';});
+      const vals=p.s.map(([key,,n])=>n+' '+(D[key][c]<10?D[key][c].toLocaleString('es',{maximumFractionDigits:1}):Math.round(D[key][c]))+p.u).join(' · ');
+      h+='<text x="60" y="'+(y0+20)+'" class="d16a-v">'+vals+'</text>';
+    });
+    [0,6,12,18,23.75].forEach(t=>{const i=Math.round(t*4);h+='<text x="'+X(Math.min(i,95))+'" y="514" text-anchor="middle" class="d16a-s">'+(t===23.75?'24:00':hh(i))+'</text>';});
+    h+='<line x1="'+X(c)+'" y1="10" x2="'+X(c)+'" y2="500" class="d16a-cur"/>';
+    $('#d16a-svg').innerHTML=h;
+    let r='<span class="big">'+hh(c)+'</span>';
+    if(c<42)r+='<span>Todo normal: los pedidos siguen la entrada y la salida de la gente, los rechazos son los de siempre (contraseñas mal escritas) y el directorio contesta en pocos milisegundos.</span>';
+    else if(c===42)r+='<span class="warn">Algo cambia: mira qué gráfica se mueve primero.</span>';
+    else if(c<50)r+='<span class="warn">Problema en curso: latencia de aaa-1 '+Math.round(D.lat[c])+' ms, directorio '+Math.round(D.dir[c])+' ms, '+Math.round(D.eap[c])+' sesiones EAP a medias y '+D.rmfa[c].toLocaleString('es',{maximumFractionDigits:1})+' rechazos por minuto de segundo factor vencido en la VPN.</span>';
+    else r+='<span>Desde las 12:30, todo vuelve a la normalidad.</span>';
+    $('#d16a-out').innerHTML=r;
+  }
+  $('#d16a-h').addEventListener('input',pintar);
+  $('#d16a-causa').addEventListener('change',()=>{
+    const v=$('#d16a-causa').value, R={
+      clave:'No: los rechazos por contraseña no se mueven en todo el día. Un cambio masivo de claves los haría subir.',
+      mfa:'No: el tiempo del segundo factor sigue en unos 6 s todo el día. Los rechazos de «segundo factor vencido» suben porque la cuota de tiempo se la come el directorio antes de llegar al teléfono.',
+      dir:'Sí. A las 10:30, la primera señal es el tiempo del directorio, que pasa de unos 10 ms a más de 400. Detrás sube la latencia de aaa-1 (espera al directorio), se acumulan sesiones EAP a medias y la VPN empieza a rechazar porque la aprobación llega tarde. A las 12:15 Graciela saca a dir-1 del grupo y aaa-1 pasa a dir-2. La lección: mirar las dependencias al lado del servidor.',
+      cert:'No: los rechazos por certificado quedan planos. Un vencimiento masivo sería un escalón en esa gráfica, a una hora fija.',
+      ataque:'No: un ataque de contraseñas haría subir los rechazos por contraseña, sobre todo en la VPN y desde pocas direcciones; aquí no se mueven.'}[v];
+    $('#d16a-res').innerHTML=v?'<span class="'+(v==='dir'?'ok':'warn')+'">'+R+'</span>':'';
+  });
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const OPS=[['cert','Certificado'],['clave','Clave'],['reloj','Reloj'],['pol','Política o VLAN'],['red','Red o servidor inalcanzable']];
+  const R=[
+    {q:'Andrés, ventas',d:'Ayer cambié mi contraseña y desde hoy el teléfono no se conecta al Wi-Fi. La laptop sí.',ok:'clave',
+     log:'08:31:02 aaa-1 sede AP-SEDE-04 mac=6A-11-0C-2E-77-B1 id=andres metodo=PEAP <m>resultado=reject motivo="contraseña incorrecta"</m>\n08:31:34 aaa-1 sede AP-SEDE-04 mac=6A-11-0C-2E-77-B1 id=andres metodo=PEAP resultado=reject motivo="contraseña incorrecta"\n08:32:06 aaa-1 sede AP-SEDE-04 mac=6A-11-0C-2E-77-B1 id=andres metodo=PEAP resultado=reject motivo="contraseña incorrecta"\n08:32:38 aaa-1 sede … (12 intentos más, cada 32 s, desde la misma MAC)\n08:29:50 aaa-1 sede AP-SEDE-04 mac=9C-B6-D0-51-08-3A id=andres metodo=EAP-TLS resultado=accept vlan=110',
+     e:'Clave. El teléfono (una MAC) reintenta solo cada 32 segundos con la contraseña vieja guardada, mientras la laptop (otra MAC, con certificado) entra sin problema. Hay que actualizar la contraseña en el teléfono, y revisar que tantos intentos no hayan bloqueado la cuenta.'},
+    {q:'Daniela, NOC (turno de noche)',d:'Desde casa, la VPN me pide el código y nunca lo acepta. Lo escribo bien, lo juro.',ok:'reloj',
+     log:'23:04:11 aaa-1 vpn VPN-2 id=daniela paso=contraseña resultado=challenge\n23:04:29 aaa-1 vpn VPN-2 id=daniela paso=totp <m>resultado=reject motivo="código fuera de ventana (desfase de +4 ventanas)"</m>\n23:05:02 aaa-1 vpn VPN-2 id=daniela paso=totp resultado=reject motivo="código fuera de ventana (desfase de +4 ventanas)"',
+     e:'Reloj. El servidor reconoce los códigos, pero son de cuatro ventanas de 30 segundos más adelante: el reloj del teléfono de Daniela va unos dos minutos adelantado (o el de aaa-1, atrasado). Se corrige activando la hora automática del teléfono, y se revisa el NTP del servidor si les pasa a varios.'},
+    {q:'Marta, técnica de campo',d:'Volví de vacaciones y la laptop no se conecta al Wi-Fi de la sede. Dice algo de que no puede conectarse a esta red.',ok:'cert',
+     log:'07:58:40 aaa-1 sede AP-SEDE-02 mac=10-5B-AD-3C-90-1E id_externa=anonymous@fibraejemplo.example metodo=EAP-TLS\n07:58:40 aaa-1 eap: TLS alerta recibida del servidor <m>certificate expired</m> (cliente CN=laptop-0233, notAfter=2026-11-29 23:59:59)\n07:58:40 aaa-1 sede … resultado=reject motivo="certificado de cliente vencido"',
+     e:'Certificado. El certificado de la laptop de Marta venció el 29 de noviembre, mientras ella estaba de vacaciones y la laptop no podía renovarlo. Se conecta por la red de invitados o por cable a la red de administración para que se renueve. Si a varios les vence el mismo día, es el caso del lunes de este capítulo.'},
+    {q:'Rodrigo, ingeniero de guardia',d:'Me conecto al Wi-Fi en la sala del NOC, tengo dirección IP, pero no llego a ningún equipo de la red de gestión.',ok:'pol',
+     log:'09:12:03 aaa-1 sede SW-SEDE-5 mac=58-8A-5A-0E-4C-21 id=rodrigo metodo=EAP-TLS <m>resultado=accept grupo=noc vlan=120</m>\nSW-SEDE-5 (registro del switch): puerto 7, VLAN 120 asignada por RADIUS <m>no existe en este equipo</m>; se usa la VLAN por defecto',
+     e:'Política o VLAN. aaa-1 hizo bien su trabajo: Access-Accept con el grupo noc y la VLAN 120. Pero el switch nuevo de la sala, SW-SEDE-5, no tiene esa VLAN creada y deja a Rodrigo en la VLAN por defecto. Se crea la VLAN en el switch (y se agrega a la prueba de cada equipo nuevo).'},
+    {q:'Beatriz, jefa de turno del NOC',d:'No puedo entrar a la consola de AGR-NORTE-1. Tarda muchísimo y al final entra con la cuenta local, que no debería usar.',ok:'red',
+     log:'tacacs-1: <m>sin registros de AGR-NORTE-1 desde ayer 23:10</m>\ntacacs-2: sin registros de AGR-NORTE-1 desde ayer 23:10\nCambio CHG-1187 (ayer 23:00): «AGR-NORTE-1: nueva dirección de gestión 10.10.1.21»\ntacacs-1, lista de equipos: AGR-NORTE-1 = 10.10.1.11 (dirección vieja)',
+     e:'Red o servidor inalcanzable. Los servidores TACACS+ no tienen ni una línea de ese router desde el cambio de anoche: el router ahora pregunta desde una dirección nueva, que no está en la lista de tacacs-1 y tacacs-2, y los pedidos se descartan. El router, al no recibir respuesta, cae a la cuenta local, que es lo que debe hacer. Se actualiza la lista de equipos y se revisa por qué el cambio no la incluyó.'}
+  ];
+  let cur=0; const resp={};
+  function nav(){$('#d16b-nav').innerHTML=R.map((r,i)=>'<button type="button" data-i="'+i+'" aria-current="'+(i===cur)+'">'+(i+1)+'. '+r.q.split(',')[0]+(resp[i]?(resp[i]===r.ok?' ✔':' ✘'):'')+'</button>').join('');
+    $('#d16b-nav').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{cur=+b.dataset.i;pintar();}));}
+  function pintar(){
+    const r=R[cur], p=$('#d16b-pista').checked;
+    $('#d16b-quien').textContent=r.q;$('#d16b-dice').textContent=r.d;
+    const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    $('#d16b-log').innerHTML=esc(r.log).replace(/&lt;m&gt;(.*?)&lt;\/m&gt;/g,p?'<mark>$1</mark>':'$1');
+    $('#d16b-ops').innerHTML=OPS.map(o=>'<button type="button" data-o="'+o[0]+'" aria-pressed="'+(resp[cur]===o[0])+'">'+o[1]+'</button>').join('');
+    $('#d16b-ops').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{resp[cur]=b.dataset.o;pintar();}));
+    nav();
+    const a=resp[cur];
+    let h='';
+    if(a){h+='<span class="'+(a===r.ok?'ok':'warn')+'">'+(a===r.ok?'Correcto. ':'No es eso. ')+'</span><span>'+(a===r.ok?r.e:'Mira de nuevo el registro (o marca «Resaltar el dato que decide»): ¿llegó el pedido?, ¿qué motivo dio el servidor?, ¿qué hizo el equipo con la respuesta?')+'</span>';}
+    else h+='<span>Lee lo que dice la persona y su registro, y elige una causa.</span>';
+    const n=Object.keys(resp).filter(i=>resp[i]===R[i].ok).length;
+    h+='<span class="big">Resueltos: '+n+' de '+R.length+'</span>';
+    $('#d16b-out').innerHTML=h;
+  }
+  $('#d16b-pista').addEventListener('change',pintar);
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const DIR=[5,10,25,50,100,200,400,800,1500,3000], JUN=[30,10,5,2,1];
+  const f=(x,d)=>x.toLocaleString('es',{maximumFractionDigits:d||0});
+  function sim(){
+    const N=+$('#d16c-n').value, J=JUN[+$('#d16c-j').value], dms=DIR[+$('#d16c-d').value], venc=+$('#d16c-c').value/100, S=+$('#d16c-srv').value;
+    $('#d16c-nv').textContent=N;$('#d16c-jv').textContent=J+' min';$('#d16c-dv').textContent=dms+' ms';$('#d16c-cv').textContent=(venc*100)+' %';
+    const T=1800, cap=S*Math.min(150,10/(dms/1000));
+    // llegadas por segundo: campana centrada en las 8:05 (segundo 900) con ancho según J
+    const sig=J*60/4; let w=new Float64Array(T),sw=0;
+    for(let t=0;t<T;t++){w[t]=Math.exp(-((t-900)**2)/(2*sig*sig));sw+=w[t];}
+    const lleg=Array.from(w,v=>v/sw*N*2);
+    const due=new Float64Array(T+40), dueVenc=new Float64Array(T+40);
+    let q=0, maxEsp=0, picoDem=0, rindieron=0, perdido=0, okTot=0;
+    const minuto=[];for(let m=0;m<30;m++)minuto.push({ok:0,rj:0,re:0,esp:0});
+    let vencidosVivos=0;
+    for(let t=0;t<T;t++){
+      const nuevos=lleg[t], v=nuevos*venc, val=nuevos-v;
+      vencidosVivos+=v;
+      const demVal=val+due[t], demV=v+dueVenc[t];
+      picoDem=Math.max(picoDem,demVal+demV);
+      const wq=q/cap; maxEsp=Math.max(maxEsp,wq);
+      const m=Math.floor(t/60);
+      if(wq>5){
+        // los que llegan ahora esperarán más de 5 s: el punto de acceso los da por perdidos
+        perdido+=demVal+demV;
+        if(t+5<T)due[t+5]+=demVal*2/3;
+        rindieron+=demVal/3;
+      }else{
+        okTot+=demVal; minuto[m].ok+=demVal; minuto[m].rj+=demV;
+      }
+      if(t+30<T)dueVenc[t+30]+=demV;
+      minuto[m].re+=due[t];
+      q+=demVal+demV; q-=Math.min(q,cap);
+      minuto[m].esp=Math.max(minuto[m].esp,wq);
+    }
+    const afuera=Math.min(N*2,rindieron+vencidosVivos);
+    // dibujo
+    const maxB=Math.max(...minuto.map(r=>r.ok+r.rj+r.re),1), maxE=Math.max(10,...minuto.map(r=>r.esp));
+    const X=m=>60+m*18.6, YE=e=>250-Math.min(e,maxE)/maxE*200;
+    let h='<line x1="60" y1="250" x2="620" y2="250" class="d16c-eje"/>';
+    minuto.forEach((r,m)=>{let y=250;[['ok','d16c-ok'],['rj','d16c-rj'],['re','d16c-re']].forEach(([k,c])=>{const hh=r[k]/maxB*200;if(hh>0.3){h+='<rect x="'+X(m)+'" y="'+(y-hh)+'" width="15" height="'+hh+'" class="'+c+'"/>';y-=hh;}});});
+    h+='<path class="d16c-lat" d="'+minuto.map((r,m)=>(m?'L':'M')+(X(m)+7.5)+' '+YE(r.esp)).join('')+'"/>';
+    if(maxE>=5)h+='<line x1="60" y1="'+YE(5)+'" x2="620" y2="'+YE(5)+'" class="d16c-lim"/><text x="618" y="'+(YE(5)-5)+'" text-anchor="end" class="d16c-s" style="fill:var(--warm);paint-order:stroke;stroke:var(--card);stroke-width:5px">espera de 5 s: el punto de acceso reintenta</text>';
+    ['7:50','7:55','8:00','8:05','8:10','8:15','8:20'].forEach((t,i)=>{h+='<text x="'+(X(i*5)+(i===6?-6:0))+'" y="268" class="d16c-s">'+t+'</text>';});
+    h+='<g class="d16c-s"><rect x="60" y="282" width="10" height="10" class="d16c-ok"/><text x="74" y="291">atendidas</text><rect x="150" y="282" width="10" height="10" class="d16c-rj"/><text x="164" y="291">rechazos (certificado)</text><rect x="300" y="282" width="10" height="10" class="d16c-re"/><text x="314" y="291">reintentos</text><line x1="400" y1="287" x2="420" y2="287" class="d16c-lat"/><text x="426" y="291">espera máxima (eje propio)</text></g>';
+    h+='<text x="60" y="20" class="d16c-t">Autenticaciones por minuto y espera en los servidores</text><text x="620" y="38" text-anchor="end" class="d16c-s">espera máx. '+(maxEsp<0.1?'&lt; 0,1':f(maxEsp,1))+' s</text>';
+    $('#d16c-svg').innerHTML=h;
+    const limDir=10/(dms/1000)<150;
+    let r='<span class="big">Pico: '+f(picoDem,1)+' autenticaciones por segundo · capacidad: '+f(cap,1)+' por segundo</span>';
+    r+='<span>Lo que limita la capacidad es '+(limDir?'el directorio: '+S+' servidor'+(S>1?'es':'')+' × 10 conexiones ÷ '+dms+' ms = '+f(cap,1)+' por segundo. El procesador sobra: el servidor pasa el tiempo esperando.':'el procesador de '+(S>1?'los servidores':'aaa-2')+' ('+S*150+' por segundo); el directorio contesta rápido.')+'</span>';
+    r+='<span class="'+(maxEsp>5?'warn':'ok')+'">Espera máxima en el servidor: '+(maxEsp<0.1?'menos de 0,1 s':f(maxEsp,1)+' s')+'.'+(maxEsp>5?' Pasa los 5 s: los puntos de acceso reintentan, el servidor procesa '+f(perdido)+' pedidos que ya nadie espera, y la cola crece por su propia culpa.':'')+'</span>';
+    r+='<span class="'+(afuera>=1?'warn':'ok')+'">Equipos sin red a las 8:20: '+f(afuera)+' de '+N*2+(vencidosVivos>=1?' ('+f(vencidosVivos)+' con el certificado vencido, que reintentan cada 30 s sin poder entrar)':'')+'.</span>';
+    if(J===30&&maxEsp<=5)r+='<span>Repartidos en media hora, ni siquiera un servidor solo se entera. Prueba juntar a todos en 1 minuto y hacer lento el directorio.</span>';
+    $('#d16c-out').innerHTML=r;
+  }
+  ['#d16c-n','#d16c-j','#d16c-d','#d16c-c'].forEach(s=>$(s).addEventListener('input',sim));
+  $('#d16c-srv').addEventListener('change',sim);
+  sim();
+})();
+</script>
+</body>
+</html>

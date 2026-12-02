@@ -1,0 +1,21 @@
+# Diccionario de la «marca W», un fabricante FICTICIO de switches y puntos de acceso
+# que usa la sede de Fibra Ejemplo en este curso. El número de fabricante 4000000003
+# es inventado (sigue a los de las marcas Y y Z de «Automatizar el BNG»); un fabricante
+# de verdad pide el suyo a IANA (Private Enterprise Numbers).
+#
+# Todos sus atributos viajan dentro del atributo 26 (Vendor-Specific):
+#   26 | largo | 4000000003 (4 bytes) | subtipo | largo | valor
+
+VENDOR		Marca-W				4000000003
+
+BEGIN-VENDOR	Marca-W
+ATTRIBUTE	W-Perfil-Wifi			1	string
+ATTRIBUTE	W-ACL				2	string
+ATTRIBUTE	W-Rol-Admin			3	integer
+ATTRIBUTE	W-Perfil-Equipo			4	string
+ATTRIBUTE	W-Ancho-Banda-Kbps		5	integer
+END-VENDOR	Marca-W
+
+VALUE	W-Rol-Admin		lectura			1
+VALUE	W-Rol-Admin		operador		7
+VALUE	W-Rol-Admin		administrador		15

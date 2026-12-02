@@ -1,0 +1,6 @@
+# Python 3.11 o más nuevo.  python -m pip install -r requirements.txt
+pyrad>=2.4          # biblioteca pública de RADIUS (capítulo 03: el mismo paquete armado con pyrad)
+cryptography>=42    # certificados de laboratorio y DES (MS-CHAPv2)
+pyotp>=2.9          # códigos de un solo uso, TOTP (capítulo 14)
+ldap3>=2.9          # el directorio LDAP simulado (capítulo 14)
+pytest>=8           # las pruebas automáticas

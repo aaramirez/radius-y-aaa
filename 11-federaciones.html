@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>eduroam y OpenRoaming · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="federaciones">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 11 DE 16</span><h1>Federaciones: eduroam y OpenRoaming</h1><p class="lede">Una estudiante llega a una universidad de otro país, abre la laptop y está conectada sin pedirle nada a nadie. Un cliente de Fibra Ejemplo pasa por un aeropuerto lejano y su teléfono entra solo al Wi-Fi. Detrás de los dos hay una federación: miles de organizaciones que no comparten contraseñas, solo una cadena de proxies RADIUS y unas reglas comunes.</p></header>
+<section><div class="prose"><p>Es un lunes de marzo. Una estudiante de <code>universidad.example</code>, una universidad ficticia de la federación, llega de intercambio a otra universidad en otro país. En la puerta de la biblioteca abre su laptop y ve la red <code>eduroam</code>. No tiene usuario en esa universidad, nadie le dio una contraseña de invitada, y aun así en tres segundos está conectada, con la misma identidad y la misma contraseña que usa en su casa. La universidad que la recibe nunca vio esa contraseña.</p><p>El mismo día, en una plaza de la ciudad, el teléfono de un turista se conecta solo al Wi-Fi público que acaba de instalar Fibra Ejemplo, sin portal, sin formulario y sin que el turista toque nada. Fibra Ejemplo no lo conoce: el teléfono traía un perfil de su propio operador, al otro lado del mundo.</p><p>Los dos casos usan lo que vimos en los capítulos anteriores, puesto a escala mundial: el <i>realm</i> y los proxies del <a href="07-proxies-realms-y-radsec.html">capítulo 7</a>, el sobre EAP del <a href="08-eap.html">capítulo 8</a> y los túneles del <a href="09-metodos-con-tunel.html">capítulo 9</a>. Este capítulo cuenta cómo se organizan miles de organizaciones para que eso funcione.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un pasaporte. Cuando llegas a un aeropuerto extranjero, el agente de migración no tiene tu ficha ni sabe quién eres; tampoco la necesita. Mira el pasaporte, comprueba que lo emitió un país en el que confía y, si hace falta, consulta con ese país. El que da fe de ti es tu país, no el aeropuerto. Y el aeropuerto anota que entraste, con un número de documento que solo tu país sabe a quién corresponde. En una federación de Wi-Fi, tu institución o tu operador es tu país, el lugar que visitas es el aeropuerto y la cadena de proxies es la consulta entre los dos.</p></div></section>
+<section><h2>eduroam: universidades de todo el mundo y una jerarquía de proxies</h2><div class="prose"><p><b>eduroam</b> (<i>education roaming</i>, itinerancia para la educación) nació en 2002 en la comunidad europea de redes académicas, a partir de una propuesta de Klaas Wierenga, de la red académica neerlandesa. La idea era simple: si cada universidad ya tenía un servidor RADIUS para sus estudiantes, bastaba con conectarlos entre sí para que cualquiera pudiera usar el Wi-Fi de cualquier otra. Hoy eduroam está disponible en más de cien países y territorios, en universidades, centros de investigación, bibliotecas y hasta en estaciones de tren y aeropuertos. Su arquitectura está descrita en la <b><a href="https://www.rfc-editor.org/rfc/rfc7593" target="_blank" rel="noopener">RFC 7593</a></b> (2015).</p><p>eduroam funciona con tres niveles de servidores RADIUS, organizados como el sistema de nombres de dominio:</p><ul><li><b>El servidor de cada institución.</b> Autentica a sus propios usuarios y reenvía hacia arriba los pedidos de dominios ajenos. Es el servidor de <code>universidad.example</code> o, si Fibra Ejemplo fuera parte, el suyo.</li><li><b>El servidor nacional.</b> Cada país tiene un <b>operador de itinerancia nacional</b> (<i>National Roaming Operator</i>, NRO), casi siempre la red académica del país, con servidores que conocen a todas las instituciones de ese país por su dominio.</li><li><b>El nivel superior</b> (<i>top-level</i>): servidores repartidos en tres continentes que conocen a todos los servidores nacionales por la terminación del dominio (<code>.nl</code>, <code>.uk</code>, <code>.edu</code>…) y se pasan entre ellos los pedidos intercontinentales.</li></ul><p>Cuando la estudiante abre su laptop en la biblioteca, el punto de acceso le pregunta a la universidad que la recibe. Esa universidad no conoce el dominio <code>universidad.example</code>, así que lo manda a su servidor nacional; el nacional tampoco lo conoce y lo sube al nivel superior; el nivel superior sabe a qué país pertenece y lo baja al nacional de ese país, que lo entrega al servidor de <code>universidad.example</code>. La respuesta vuelve por el mismo camino, salto por salto, como en el capítulo 7.</p></div><figure class="fig fig-arquitectura" id="11-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:760px" role="img" aria-label="La jerarquía de eduroam en forma de árbol. Arriba, el nivel superior con servidores en tres continentes unidos entre sí. En el medio, el servidor nacional de cada uno de dos países. Abajo, las instituciones: a la izquierda la universidad que visita la estudiante, con el punto de acceso de su biblioteca; a la derecha universidad.example, la universidad de la estudiante. Flechas naranjas marcan el viaje del pedido: del punto de acceso a la institución visitada, al nacional de ese país, al nivel superior, al nacional del otro país y a universidad.example. Flechas verdes marcan la respuesta, que vuelve por el mismo camino">
+  <defs>
+    <marker id="a111-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+    <marker id="a111-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--good)"/></marker>
+  </defs>
+  <rect x="250" y="8" width="460" height="112" rx="14" class="d-inet"/>
+  <text x="480" y="110" text-anchor="middle" class="t t-xs t-b k-inet">NIVEL SUPERIOR · TRES CONTINENTES</text>
+  <g class="t" style="font-size:12px">
+    <rect x="270" y="36" width="120" height="44" rx="8" class="caja"/><text x="330" y="56" text-anchor="middle" class="t-b">Europa</text><text x="330" y="72" text-anchor="middle">.nl .uk .de …</text>
+    <rect x="420" y="36" width="120" height="44" rx="8" class="caja"/><text x="480" y="56" text-anchor="middle" class="t-b">Asia y Pacífico</text><text x="480" y="72" text-anchor="middle">.au .jp …</text>
+    <rect x="570" y="36" width="120" height="44" rx="8" class="caja"/><text x="630" y="56" text-anchor="middle" class="t-b">Américas</text><text x="630" y="72" text-anchor="middle">.edu .ca …</text>
+    <line x1="390" y1="58" x2="420" y2="58" class="ln"/><line x1="540" y1="58" x2="570" y2="58" class="ln"/>
+  </g>
+  <path d="M330 36 V22 H630 V34" class="ln" style="stroke:var(--warm);stroke-width:2.6" marker-end="url(#a111-w)"/>
+
+  <rect x="60" y="170" width="250" height="70" rx="12" class="d-oper"/>
+  <text x="76" y="194" class="t t-b">Servidor nacional</text><text x="76" y="214" class="t" style="font-size:12px">país de la universidad visitada</text>
+  <rect x="650" y="170" width="250" height="70" rx="12" class="d-oper"/>
+  <text x="666" y="194" class="t t-b">Servidor nacional</text><text x="666" y="214" class="t" style="font-size:12px">país de universidad.example</text>
+
+  <rect x="40" y="300" width="290" height="90" rx="12" class="caja"/>
+  <text x="56" y="324" class="t t-b">Universidad visitada</text><text x="56" y="344" class="t" style="font-size:12px">su servidor RADIUS: no conoce</text><text x="56" y="360" class="t" style="font-size:12px">el dominio universidad.example</text>
+  <rect x="630" y="300" width="290" height="90" rx="12" class="c-apl"/>
+  <text x="646" y="324" class="t t-b">universidad.example</text><text x="646" y="344" class="t" style="font-size:12px">su servidor RADIUS: conoce a la</text><text x="646" y="360" class="t" style="font-size:12px">estudiante y abre el túnel EAP</text>
+  <rect x="40" y="420" width="220" height="40" rx="8" class="c-enl"/><text x="150" y="445" text-anchor="middle" class="t" style="font-size:12px">AP de la biblioteca · eduroam</text>
+
+  <g style="stroke:var(--warm);stroke-width:2.6;fill:none">
+    <line x1="110" y1="420" x2="110" y2="394" marker-end="url(#a111-w)"/>
+    <line x1="110" y1="300" x2="110" y2="244" marker-end="url(#a111-w)"/>
+    <line x1="140" y1="170" x2="306" y2="84" marker-end="url(#a111-w)"/>
+    <line x1="654" y1="84" x2="820" y2="168" marker-end="url(#a111-w)"/>
+    <line x1="820" y1="240" x2="820" y2="296" marker-end="url(#a111-w)"/>
+  </g>
+  <g style="stroke:var(--good);stroke-width:2.6;fill:none">
+    <line x1="720" y1="300" x2="720" y2="244" marker-end="url(#a111-g)"/>
+    <line x1="760" y1="170" x2="606" y2="88" marker-end="url(#a111-g)"/>
+    <line x1="354" y1="88" x2="200" y2="168" marker-end="url(#a111-g)"/>
+    <line x1="200" y1="240" x2="200" y2="296" marker-end="url(#a111-g)"/>
+    <line x1="200" y1="390" x2="200" y2="416" marker-end="url(#a111-g)"/>
+  </g>
+  <g class="t" style="font-size:12px">
+    <text x="480" y="160" text-anchor="middle" class="k-warm t-b">pedido (naranja): sube y baja por el dominio</text>
+    <text x="480" y="178" text-anchor="middle" class="t-mono" style="font-size:11px">anonymous@universidad.example</text>
+    <text x="480" y="270" text-anchor="middle" class="t-b" style="fill:var(--good)">respuesta (verde): vuelve por el mismo camino</text>
+    <text x="480" y="288" text-anchor="middle" class="t-m">con la clave para el AP y un seudónimo (CUI)</text>
+  </g>
+</svg></div><figcaption><b>La jerarquía de eduroam.</b> Tres niveles de servidores RADIUS en forma de árbol. Abajo, las instituciones de dos países: a la izquierda, la universidad que visita la estudiante; a la derecha, <code>universidad.example</code>, su universidad. En el medio, el servidor nacional de cada país. Arriba, el nivel superior, con servidores en tres continentes unidos entre sí. Una línea naranja marca el viaje del pedido de la estudiante: del punto de acceso de la biblioteca a la institución visitada, de ahí al nacional, al nivel superior, al nacional del otro país y a su universidad; y una línea verde, la respuesta que vuelve por el mismo camino.</figcaption></figure><div class="prose"><p>Lo notable es lo que <b>no</b> pasa: la universidad visitada no recibe una lista de estudiantes de otras universidades, no guarda contraseñas ajenas y no tiene que firmar un acuerdo con cada una. Solo firma uno, con su red nacional, y acepta las reglas comunes de eduroam: anunciar la red con el nombre <code>eduroam</code>, usar WPA2 o WPA3-Enterprise y no cobrar el acceso.</p></div><figure class="fig fig-flujo" id="11-diagrama-2"><div class="lienzo"><svg viewBox="0 0 980 560" style="min-width:780px" role="img" aria-label="Flujo de un pedido de eduroam. Participantes: la laptop de la estudiante, el punto de acceso de la biblioteca, el servidor de la universidad visitada, la cadena de proxies nacional y superior, y el servidor de universidad.example. Uno: la laptop manda anonymous@universidad.example. Dos: el punto de acceso arma el Access-Request y el servidor visitado agrega Operator-Name. Tres: el pedido sube y baja por la cadena hasta universidad.example. Cuatro: las rondas de EAP-TTLS viajan de punta a punta y el túnel termina en universidad.example. Cinco: el Access-Accept vuelve con la clave para el punto de acceso y un Chargeable-User-Identity. Seis: el servidor visitado pone la VLAN de invitados y el punto de acceso abre la puerta">
+  <defs>
+    <marker id="a112-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a112-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a112-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+  </defs>
+  <g class="t" style="font-size:12px">
+    <rect x="20" y="14" width="120" height="50" rx="10" class="caja"/><text x="80" y="36" text-anchor="middle" class="t-b">Laptop</text><text x="80" y="54" text-anchor="middle" class="t-m">la estudiante</text>
+    <rect x="190" y="14" width="120" height="50" rx="10" class="c-enl"/><text x="250" y="36" text-anchor="middle" class="t-b">AP</text><text x="250" y="54" text-anchor="middle">biblioteca</text>
+    <rect x="360" y="14" width="120" height="50" rx="10" class="caja"/><text x="420" y="36" text-anchor="middle" class="t-b">Univ. visitada</text><text x="420" y="54" text-anchor="middle" class="t-m">su RADIUS</text>
+    <rect x="530" y="14" width="120" height="50" rx="10" class="d-oper"/><text x="590" y="36" text-anchor="middle" class="t-b">Proxies</text><text x="590" y="54" text-anchor="middle">nacional y superior</text>
+    <rect x="700" y="14" width="120" height="50" rx="10" class="c-apl"/><text x="760" y="36" text-anchor="middle" class="t-b">universidad</text><text x="760" y="54" text-anchor="middle">.example</text>
+  </g>
+  <line x1="80" y1="64" x2="80" y2="530" class="vida"/><line x1="250" y1="64" x2="250" y2="530" class="vida"/><line x1="420" y1="64" x2="420" y2="530" class="vida"/><line x1="590" y1="64" x2="590" y2="530" class="vida"/><line x1="760" y1="64" x2="760" y2="530" class="vida"/>
+  <g class="t" style="font-size:12px">
+    <line x1="80" y1="106" x2="246" y2="106" class="ln s-enl" style="stroke-width:2" marker-end="url(#a112-enl)"/>
+    <text x="88" y="98">① identidad externa</text>
+    <text x="88" y="124" class="t-mono" style="font-size:11px">anonymous@universidad…</text>
+
+    <line x1="250" y1="156" x2="416" y2="156" class="ln s-apl" style="stroke-width:2" marker-end="url(#a112-apl)"/>
+    <text x="258" y="148">② Access-Request</text>
+    <rect x="428" y="164" width="150" height="38" rx="6" class="caja"/>
+    <text x="436" y="180">agrega Operator-Name</text><text x="436" y="196" class="t-mono" style="font-size:11px">1visitada.example</text>
+
+    <line x1="420" y1="226" x2="586" y2="226" class="ln s-apl" style="stroke-width:2" marker-end="url(#a112-apl)"/>
+    <line x1="590" y1="226" x2="756" y2="226" class="ln s-apl" style="stroke-width:2" marker-end="url(#a112-apl)"/>
+    <text x="428" y="218">③ reenvío por dominio</text>
+    <text x="598" y="218">3 saltos en la cadena</text>
+
+    <rect x="88" y="262" width="664" height="90" rx="10" class="c-tra" style="fill-opacity:.45"/>
+    <line x1="760" y1="290" x2="84" y2="290" class="ln s-tra" style="stroke-width:2.4" marker-end="url(#a112-tra)"/>
+    <line x1="80" y1="322" x2="756" y2="322" class="ln s-tra" style="stroke-width:2.4" marker-end="url(#a112-tra)"/>
+    <text x="100" y="282" class="k-tra t-b">④ rondas de EAP-TTLS (Access-Challenge y Access-Request en cada salto)</text>
+    <text x="100" y="342">el túnel va de la laptop a universidad.example: ningún proxy lo abre</text>
+
+    <line x1="760" y1="392" x2="594" y2="392" class="ln s-apl" style="stroke-width:3" marker-end="url(#a112-apl)"/>
+    <line x1="590" y1="392" x2="424" y2="392" class="ln s-apl" style="stroke-width:3" marker-end="url(#a112-apl)"/>
+    <text x="598" y="384" class="t-b">⑤ Access-Accept</text>
+    <text x="428" y="412">clave para el AP + CUI (seudónimo)</text>
+
+    <rect x="428" y="424" width="150" height="38" rx="6" class="caja"/>
+    <text x="436" y="440">⑥ VLAN de invitados</text><text x="436" y="456" class="t-m">la decide el lugar</text>
+    <line x1="420" y1="486" x2="254" y2="486" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a112-apl)"/>
+    <line x1="250" y1="510" x2="84" y2="510" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a112-enl)"/>
+    <text x="258" y="478">Access-Accept</text>
+    <text x="88" y="502">EAP-Success</text>
+  </g>
+  <g class="t t-xs t-b">
+    <path d="M860 92v40" class="ln s-enl" style="stroke-width:3"/><text x="872" y="110" class="k-enl">IDENTIDAD</text><text x="872" y="124" class="t-m">en el aire</text>
+    <path d="M860 144v90" class="ln s-apl" style="stroke-width:3"/><text x="872" y="186" class="k-apl">IDA</text><text x="872" y="200" class="t-m">4 saltos</text>
+    <path d="M860 262v90" class="ln s-tra" style="stroke-width:3"/><text x="872" y="300" class="k-tra">TÚNEL</text><text x="872" y="314" class="t-m">4 saltos de ida</text><text x="872" y="328" class="t-m">y 4 de vuelta</text>
+    <path d="M860 376v140" class="ln s-apl" style="stroke-width:3"/><text x="872" y="440" class="k-apl">VUELTA</text><text x="872" y="454" class="t-m">mismo camino</text>
+  </g>
+</svg></div><figcaption><b>Un pedido de eduroam, salto por salto.</b> Cinco participantes: la laptop de la estudiante, el punto de acceso de la biblioteca, el servidor de la universidad visitada, la cadena de proxies (nacional, nivel superior y nacional del otro país, dibujados como uno) y el servidor de <code>universidad.example</code>; el tiempo corre hacia abajo. ① La laptop manda su identidad externa <code>anonymous@universidad.example</code>. ② El punto de acceso arma el Access-Request y el servidor visitado le agrega <code>Operator-Name</code>. ③ El pedido sube y baja por la cadena hasta la casa de la estudiante. ④ Las rondas de EAP-TTLS viajan de punta a punta: el túnel termina en <code>universidad.example</code> y ningún proxy lo abre. ⑤ El Access-Accept vuelve con la clave para el punto de acceso y un <code>Chargeable-User-Identity</code> opaco. ⑥ El servidor visitado elige la VLAN de invitados de eduroam y el punto de acceso abre la puerta. A la derecha, cuántos saltos hace cada ronda.</figcaption></figure></section>
+<section><h2>Lo que viaja y lo que no</h2><div class="prose"><p>En una federación, cada salto es una organización distinta. Por eso importa mucho qué datos viajan y quién puede verlos.</p><p><b>La identidad externa es anónima.</b> La laptop manda <code>anonymous@universidad.example</code>: la parte después de la arroba es la que necesitan los proxies para saber adónde mandar el pedido, y la parte de antes no le importa a nadie en el camino. La identidad verdadera y la contraseña van <b>dentro del túnel</b> de PEAP o EAP-TTLS, o no existen, si el método es EAP-TLS. El túnel termina en el servidor de la casa del usuario: ni la universidad visitada ni los servidores nacionales lo pueden abrir.</p><p><b>Chargeable-User-Identity</b> (<a href="https://www.rfc-editor.org/rfc/rfc4372" target="_blank" rel="noopener">RFC 4372</a>, atributo 89, identidad del usuario a quien se cobra). Sin conocer al usuario, el lugar visitado a veces necesita reconocerlo: para contar cuántas personas distintas usaron su red, para limitar a quien abusa o para responder ante una denuncia. La solución es un <b>seudónimo</b>: el punto de acceso pide uno mandando el atributo con un solo byte nulo, y el servidor de la casa contesta, en el Access-Accept, con un valor opaco que es siempre el mismo para esa persona en ese lugar, pero que no revela quién es. Si hace falta saber quién estuvo detrás de un seudónimo, el lugar visitado se lo pregunta a la institución de la casa, la única que puede deshacerlo.</p><p><b>Operator-Name</b> (<a href="https://www.rfc-editor.org/rfc/rfc5580" target="_blank" rel="noopener">RFC 5580</a>, atributo 126, nombre del operador). Es el viaje inverso: el servidor de la casa quiere saber <b>dónde</b> está su usuario, por estadística, por seguridad o por un acuerdo de cobro. El lugar visitado se identifica con un atributo que empieza con un número que dice qué tipo de nombre sigue: <code>1</code> para un dominio, como <code>1fibraejemplo.example</code>. La misma RFC define atributos para la ubicación del lugar, que en eduroam son opcionales.</p><p><b>La VLAN la decide el lugar visitado.</b> El servidor de la casa no conoce la red del lugar, así que no tiene sentido que mande una VLAN. El lugar visitado pone a los visitantes de eduroam en su propia red de invitados, con salida a Internet y sin acceso a sus sistemas internos. Si un Access-Accept ajeno trae una VLAN, el servidor visitado la ignora.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región montó el Wi-Fi de un congreso universitario y, para facilitar las cosas, configuró su servidor RADIUS para aceptar cualquier <code>Access-Accept</code> que viniera de la federación tal cual, con todos sus atributos. Una universidad mandaba en sus respuestas una VLAN de su propia red interna, pensada para sus edificios. En el congreso, ese número de VLAN era el de la red de administración de los puntos de acceso, y los estudiantes de esa universidad terminaron en ella. Nadie hizo daño, pero la lección quedó: en una federación, el servidor del lugar visitado <b>filtra</b> las respuestas que vienen de afuera y se queda solo con lo que le corresponde decidir a la casa del usuario: sí o no, la clave y el seudónimo.</p></div></section>
+<section><h2>OpenRoaming: la federación de la Wireless Broadband Alliance</h2><div class="prose"><p>eduroam resolvió el problema para la educación. Faltaba el resto: cafés, aeropuertos, centros comerciales, estadios, plazas públicas y operadores de telecomunicaciones, donde el Wi-Fi público suele ser un portal con formulario, una contraseña en un cartel o directamente nada. <b>OpenRoaming</b> es la respuesta de la <b>Wireless Broadband Alliance</b> (WBA), la asociación de operadores y fabricantes de Wi-Fi, que lo lanzó en 2020 a partir de un proyecto que había empezado Cisco el año anterior.</p><p>OpenRoaming reparte los papeles en dos:</p><ul><li>El <b>proveedor de la red de acceso</b> (<i>Access Network Provider</i>, ANP): el que tiene el Wi-Fi. Un aeropuerto, una cadena de cafés, una ciudad o un operador como Fibra Ejemplo con sus plazas.</li><li>El <b>proveedor de identidad</b> (<i>Identity Provider</i>, IdP): el que conoce a la persona. Un operador móvil o de banda ancha, un fabricante de teléfonos, una empresa con sus empleados, o una institución de eduroam que se sumó.</li></ul><p>A diferencia de eduroam, OpenRoaming no usa una jerarquía de proxies por país. Usa tres piezas que vienen de los capítulos anteriores y de la sección siguiente: <b>Passpoint</b>, para que el teléfono sepa si un punto de acceso lo acepta antes de conectarse; <b>RadSec</b> (RADIUS sobre TLS, capítulo 7), para que los servidores de un ANP y de un IdP que nunca se vieron hablen de forma segura por Internet; y una <b>PKI propia de la WBA</b>: cada miembro tiene un certificado emitido por esa infraestructura, y es lo que le permite al ANP confiar en un IdP que acaba de encontrar.</p><p>Las reglas de OpenRoaming piden más que las de eduroam en un punto: la privacidad. La identidad externa tiene que ser anónima cuando el método lo permite, el ANP <b>debe</b> pedir <code>Chargeable-User-Identity</code> en todos sus pedidos y debe identificarse con <code>Operator-Name</code>, con un tipo de nombre propio de la WBA. Y hay una distinción económica que se anuncia en el propio punto de acceso: el número de consorcio <code>5A-03-BA</code> significa «acceso sin cobro al proveedor de identidad», y <code>BA-A2-D0</code>, «acceso con acuerdo de pago». El resto del número codifica políticas, como el nivel de calidad o qué tipo de identidades se aceptan.</p></div></section>
+<section><h2>Passpoint (Hotspot 2.0): el teléfono pregunta antes de conectarse</h2><div class="prose"><p>En eduroam, el teléfono reconoce la red por el nombre: <code>eduroam</code>. Con OpenRoaming eso no alcanza: cada lugar quiere su propio nombre de red (<code>Aeropuerto-WiFi</code>, <code>FibraEjemplo-Plaza</code>) y el teléfono no puede probar uno por uno todos los que ve. <b>Passpoint</b>, la certificación de la Wi-Fi Alliance conocida también como <b>Hotspot 2.0</b>, resuelve eso desde 2012 con una norma del IEEE, la <b>802.11u</b>, que permite <b>preguntarle al punto de acceso antes de asociarse</b>.</p><p>Funciona en tres pasos:</p><ol class="steps"><li><span><b>El anuncio.</b> El punto de acceso pone en sus balizas un elemento que dice «soy Passpoint» y hasta tres <b>identificadores de consorcio</b> (<i>Roaming Consortium Organization Identifier</i>, RCOI), números que representan a una federación o a un grupo de proveedores: <code>5A-03-BA-00-00</code> para OpenRoaming sin cobro, <code>00-1B-C5-04-60</code> para eduroam.</span></li><li><span><b>La pregunta.</b> Si al teléfono no le alcanza con eso, usa <b>ANQP</b> (<i>Access Network Query Protocol</i>, protocolo de consulta de la red de acceso), que viaja en tramas de gestión antes de la asociación, para preguntar: ¿qué dominios aceptas (la lista de <b>NAI realms</b>, con el método EAP de cada uno)?, ¿qué consorcios?, ¿qué redes móviles (sus códigos de país y de operador)?, ¿de quién es esta red (la lista de dominios del operador)?</span></li><li><span><b>La decisión.</b> El teléfono compara las respuestas con su <b>perfil Passpoint</b>, que le instaló su proveedor de identidad: su dominio de casa, los consorcios a los que pertenece, su credencial (certificado, usuario y contraseña, o la SIM) y la CA del servidor. Si hay coincidencia, se conecta solo, sin preguntarle nada a la persona. Si el dominio del operador de la red coincide con el de su casa, sabe que está en casa y no de visita, y lo prefiere.</span></li></ol></div><figure class="fig fig-flujo" id="11-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:760px" role="img" aria-label="Flujo de Passpoint. Participantes: el teléfono de un cliente de Fibra Ejemplo con su perfil Passpoint, el punto de acceso de una plaza y el servidor RADIUS del lugar. Uno: la baliza anuncia Passpoint y los consorcios 5A-03-BA-00-00 y 00-1B-C5-04-60. Dos: el teléfono pregunta por ANQP qué dominios y redes móviles acepta. Tres: la respuesta trae la lista de dominios, entre ellos fibraejemplo.example, y los dominios del operador. Cuatro: el teléfono compara con su perfil y decide que está en casa. Cinco: se asocia y empieza EAP, que el punto de acceso pasa por RADIUS">
+  <defs>
+    <marker id="a113-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a113-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <g class="t" style="font-size:12px">
+    <rect x="40" y="14" width="200" height="54" rx="10" class="caja"/><text x="140" y="36" text-anchor="middle" class="t-b">Teléfono</text><text x="140" y="54" text-anchor="middle" class="t-m">perfil: fibraejemplo.example</text>
+    <rect x="340" y="14" width="200" height="54" rx="10" class="c-enl"/><text x="440" y="36" text-anchor="middle" class="t-b">AP-PLAZA-1</text><text x="440" y="54" text-anchor="middle">Passpoint</text>
+    <rect x="640" y="14" width="200" height="54" rx="10" class="c-apl"/><text x="740" y="36" text-anchor="middle" class="t-b">RADIUS de las plazas</text><text x="740" y="54" text-anchor="middle">del lugar (ANP)</text>
+  </g>
+  <line x1="140" y1="68" x2="140" y2="490" class="vida"/><line x1="440" y1="68" x2="440" y2="490" class="vida"/><line x1="740" y1="68" x2="740" y2="490" class="vida"/>
+  <text x="20" y="96" class="t t-xs t-b t-m">ANTES DE ASOCIARSE</text>
+  <g class="t" style="font-size:12px">
+    <line x1="440" y1="130" x2="144" y2="130" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a113-enl)"/>
+    <text x="150" y="122">① baliza: «soy Passpoint»</text>
+    <text x="150" y="148" class="t-mono" style="font-size:11px">RCOI 5A-03-BA-00-00 · 00-1B-C5-04-60</text>
+    <line x1="140" y1="186" x2="436" y2="186" class="ln s-enl" style="stroke-width:2" marker-end="url(#a113-enl)"/>
+    <text x="150" y="178">② pregunta ANQP: ¿qué dominios?, ¿qué redes móviles?</text>
+    <line x1="440" y1="236" x2="144" y2="236" class="ln s-enl" style="stroke-width:2" marker-end="url(#a113-enl)"/>
+    <text x="150" y="228">③ respuesta ANQP</text>
+    <text x="150" y="254" class="t-mono" style="font-size:11px">realms: fibraejemplo.example, universidad.example</text>
+    <text x="150" y="270" class="t-mono" style="font-size:11px">dominio del operador: fibraejemplo.example</text>
+    <rect x="40" y="290" width="200" height="56" rx="8" class="caja" style="stroke-width:2"/>
+    <text x="52" y="312" class="t-b">④ compara con su perfil</text><text x="52" y="332">«es mi casa»: se conecta</text>
+  </g>
+  <line x1="20" y1="366" x2="940" y2="366" class="ln ln-d"/>
+  <text x="20" y="388" class="t t-xs t-b t-m">ASOCIACIÓN Y 802.1X (CAPÍTULO 10)</text>
+  <g class="t" style="font-size:12px">
+    <line x1="140" y1="420" x2="436" y2="420" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a113-enl)"/>
+    <line x1="440" y1="420" x2="736" y2="420" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a113-apl)"/>
+    <text x="150" y="412">⑤ asociación y EAP</text>
+    <text x="450" y="412">Access-Request (y RadSec si es de afuera)</text>
+    <line x1="740" y1="460" x2="444" y2="460" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a113-apl)"/>
+    <line x1="440" y1="460" x2="144" y2="460" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a113-enl)"/>
+    <text x="450" y="452">Access-Accept</text>
+    <text x="150" y="452">EAP-Success y saludo de cuatro pasos</text>
+  </g>
+  <text x="480" y="510" text-anchor="middle" class="t t-m" style="font-size:12px">Verde: tramas 802.11 (las punteadas, sin asociarse). Rosado: RADIUS. La persona no tocó nada.</text>
+</svg></div><figcaption><b>Passpoint: preguntar antes de conectarse.</b> Tres participantes: el teléfono de un cliente de Fibra Ejemplo con su perfil Passpoint, el punto de acceso de una plaza y, a la derecha, el servidor RADIUS del lugar; el tiempo corre hacia abajo. ① La baliza anuncia Passpoint y los consorcios <code>5A-03-BA-00-00</code> y <code>00-1B-C5-04-60</code>. ② El teléfono pregunta por ANQP qué dominios y redes móviles acepta el punto de acceso. ③ La respuesta trae la lista de dominios, entre ellos <code>fibraejemplo.example</code>, y la lista de dominios del operador. ④ El teléfono compara con su perfil y decide: es su casa. ⑤ Se asocia y empieza EAP como en el capítulo 10, sin que la persona haga nada. Las flechas verdes son tramas 802.11 antes de la asociación; la rosada, EAP y RADIUS.</figcaption></figure><div class="prose"><p>Passpoint exige WPA2 o WPA3-Enterprise: no hay Passpoint con contraseña compartida ni con red abierta. Esa es una ventaja que casi nadie nota: el Wi-Fi público con Passpoint <b>está cifrado</b>, con una clave distinta por persona, mientras que la red abierta con portal de un café no lo está.</p><p>Configura un punto de acceso y mira qué teléfonos se conectan solos.</p></div><div class="lab" id="11-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>¿Me aceptan aquí?</h3></div><p class="hint">Configura lo que anuncia un punto de acceso Passpoint de una plaza de Fibra Ejemplo: los consorcios, los dominios que acepta, las redes móviles y los dominios del operador. Mira cuáles de cinco teléfonos se conectan solos, cuáles se sienten en casa, cuáles de visita y cuáles no se conectan, y por qué.</p><style>
+[id="11-lab-1"] svg{min-width:560px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="11-lab-1"] .a11a-ap{fill:var(--c-enl-s);stroke:var(--c-enl);stroke-width:1.5}
+[id="11-lab-1"] .a11a-tel{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="11-lab-1"] .a11a-tel.casa{fill:var(--good-soft);stroke:var(--good);stroke-width:2}
+[id="11-lab-1"] .a11a-tel.visita{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+[id="11-lab-1"] .a11a-tel.no{fill:var(--card);stroke:var(--warm);stroke-dasharray:5 4}
+[id="11-lab-1"] .a11a-t{fill:var(--ink);font-size:12px}
+[id="11-lab-1"] .a11a-tb{fill:var(--ink);font-size:13px;font-weight:700}
+[id="11-lab-1"] .a11a-ts{fill:var(--muted);font-size:11px}
+[id="11-lab-1"] .a11a-mono{font-family:var(--f-mono);font-size:11px;fill:var(--ink)}
+[id="11-lab-1"] .a11a-l{fill:none;stroke-width:2.4}
+[id="11-lab-1"] .a11a-l.casa{stroke:var(--good)}
+[id="11-lab-1"] .a11a-l.visita{stroke:var(--accent)}
+[id="11-lab-1"] .a11a-cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 18px;margin:6px 0 10px}
+[id="11-lab-1"] .a11a-cfg fieldset{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:0}
+[id="11-lab-1"] .a11a-cfg legend{font:600 .78rem var(--f-display);color:var(--muted);padding:0 4px}
+[id="11-lab-1"] .a11a-cfg label{display:flex;gap:6px;align-items:center;font-size:.88rem;margin:3px 0}
+[id="11-lab-1"] .a11a-cfg code{font-size:.8rem}
+</style>
+<div class="a11a-cfg">
+  <fieldset><legend>En la baliza: consorcios (RCOI)</legend>
+    <label><input type="checkbox" id="a11a-r1" checked> <code>5A-03-BA-00-00</code> OpenRoaming sin cobro</label>
+    <label><input type="checkbox" id="a11a-r2"> <code>BA-A2-D0-00-00</code> OpenRoaming con pago</label>
+    <label><input type="checkbox" id="a11a-r3" checked> <code>00-1B-C5-04-60</code> eduroam</label>
+  </fieldset>
+  <fieldset><legend>Por ANQP: dominios y redes móviles</legend>
+    <label><input type="checkbox" id="a11a-n1" checked> realm <code>fibraejemplo.example</code></label>
+    <label><input type="checkbox" id="a11a-n2"> realm <code>universidad.example</code></label>
+    <label><input type="checkbox" id="a11a-p1"> red móvil <code>001-01</code> (la del acuerdo móvil)</label>
+  </fieldset>
+  <fieldset><legend>Por ANQP: de quién es la red</legend>
+    <label><input type="radio" name="a11a-dom" value="fe" checked> <code>fibraejemplo.example</code></label>
+    <label><input type="radio" name="a11a-dom" value="otro"> <code>plaza-municipal.example</code></label>
+  </fieldset>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a11a-svg" viewBox="0 0 700 300" role="img" aria-label="El punto de acceso de la plaza arriba y cinco teléfonos abajo; una línea une al punto de acceso con cada teléfono que se conecta solo"></svg></div>
+<div class="readout texto" id="a11a-out" aria-live="polite"></div>
+<p class="hint">Simplificado: un teléfono real también mira la señal, las preferencias de su perfil y si la red está saturada. Los números de consorcio son los públicos de OpenRoaming y eduroam; los dominios y la red móvil 001-01 (la de pruebas) son de ejemplo.</p></div></section>
+<section><h2>RadSec y descubrimiento por DNS: cómo se encuentran miles de servidores</h2><div class="prose"><p>En la jerarquía de eduroam, cada servidor conoce solo a su padre y a sus hijos, y los secretos compartidos se configuran a mano en cada par. Funciona, pero tiene dos límites. El primero es la seguridad: RADIUS por UDP entre organizaciones, por Internet, arrastra los problemas del <a href="05-el-secreto-compartido.html">capítulo 5</a>. El segundo es la escala: cada salto suma tiempo y un punto de falla, y el nivel superior ve pasar el tráfico de todo el mundo.</p><p>La salida, para eduroam y para OpenRoaming, es <b>RadSec</b> con <b>descubrimiento por DNS</b> (<a href="https://www.rfc-editor.org/rfc/rfc7585" target="_blank" rel="noopener">RFC 7585</a>), que el capítulo 7 explicó en detalle: el servidor del lugar visitado busca en el DNS del dominio del usuario un registro <b>NAPTR</b> que dice «para este servicio, pregunta a este nombre», luego un registro <b>SRV</b> con el servidor y el puerto (el 2083 de RadSec) y se conecta directo, por TLS, al servidor de la casa del usuario. No hay jerarquía ni secretos compartidos: hay certificados. Y para que cualquiera no pueda publicar un registro y hacerse pasar por servidor de una federación, cada federación tiene su PKI: el servidor encontrado tiene que presentar un certificado de esa PKI.</p><p>Cada federación usa su propia etiqueta en el registro NAPTR: eduroam, <code>x-eduroam:radius.tls</code>; OpenRoaming, la estándar <code>aaa+auth:radius.tls.tcp</code>. Un mismo dominio puede tener las dos, si su institución participa en ambas.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Encuentra el servidor de una federación en el DNS</h3></div><p>En el capítulo 7 seguiste la búsqueda de un dominio de eduroam; ahora vas a ver un dominio que está en las dos federaciones. Vas a consultar, con el servicio público de DNS sobre HTTPS de Google, los registros que publica una organización real del Reino Unido que participa en eduroam y en OpenRoaming. Es una consulta de DNS, como la que hace tu navegador al abrir una página; no te conectas a ningún servidor RADIUS.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s "https://dns.google/resolve?name=jisc.ac.uk&amp;type=NAPTR"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s "https://dns.google/resolve?name=_radsec._tcp.roaming.ja.net&amp;type=SRV"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s "https://dns.google/resolve?name=_radsec._tcp.openroaming.eduroam.uk&amp;type=SRV"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s "https://dns.google/resolve?name=jisc.ac.uk&amp;type=NAPTR"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s "https://dns.google/resolve?name=_radsec._tcp.roaming.ja.net&amp;type=SRV"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s "https://dns.google/resolve?name=_radsec._tcp.openroaming.eduroam.uk&amp;type=SRV"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera respuesta, busca los campos <code>data</code>: cada uno es un registro NAPTR. Anota la etiqueta del servicio y el nombre que viene después.</span></li><li><span>En la segunda y la tercera, anota el puerto y los nombres de los servidores.</span></li><li><span>Si tienes <code>dig</code> (macOS y Linux), compara con <code>dig NAPTR jisc.ac.uk +short</code>.</span></li></ol><p><b>Qué observar:</b> el dominio tiene dos registros NAPTR, uno con <code>x-eduroam:radius.tls</code> (eduroam) y otro con <code>aaa+auth:radius.tls.tcp</code> (OpenRoaming), cada uno apuntando a un nombre <code>_radsec._tcp…</code> distinto. Los SRV devuelven varios servidores, todos en el puerto <b>2083</b>, el de RadSec: un ANP que reciba un pedido de un usuario de ese dominio sabe, sin configuración previa, a qué servidores conectarse y por qué puerto. Los nombres y la cantidad de servidores pueden cambiar con el tiempo: son datos vivos de esa organización.</p></div></section>
+<section><h2>Fibra Ejemplo en OpenRoaming: las plazas y sus clientes</h2><div class="prose"><p>Fibra Ejemplo tiene dos razones para entrar en OpenRoaming, una por cada papel.</p><p><b>Como lugar que recibe (ANP).</b> Los puntos de acceso de las plazas, como <code>AP-PLAZA-1</code>, hoy muestran una red abierta con un portal donde la gente escribe su correo. El portal molesta, la red abierta no cifra y Fibra Ejemplo tiene que guardar correos que no necesita. Con OpenRoaming, los mismos puntos de acceso anuncian, además, una red Passpoint con los consorcios de OpenRoaming sin cobro y de eduroam. Los visitantes con perfil (clientes de operadores móviles, usuarios de algunos teléfonos, estudiantes de eduroam) entran solos y cifrados. El servidor RADIUS de las plazas les da una VLAN de solo Internet con un límite de ancho de banda, pide el seudónimo y se identifica con su <code>Operator-Name</code>. Fibra Ejemplo no conoce a nadie, y no lo necesita.</p><p><b>Como proveedor de identidad (IdP).</b> Los cien mil clientes de banda ancha de Fibra Ejemplo, como Carmen Díaz en Las Acacias, podrían llevar su identidad en el teléfono. La aplicación de clientes les instala un perfil Passpoint con el dominio <code>fibraejemplo.example</code>, un certificado propio y la CA del servidor, y desde ese día su teléfono se conecta solo en cualquier lugar del mundo que anuncie OpenRoaming. Para Fibra Ejemplo es un servicio que suma al plan de casa; el costo es operar un servidor de identidad con RadSec, un certificado de la PKI de la WBA y las reglas de privacidad de la federación.</p><p>Las dos cosas tienen consecuencias para el sistema AAA de Irene. Los pedidos de las plazas no son de la sede: van a servidores separados de <code>aaa-1</code>, o al menos a una política aparte, para que un pico de visitantes en un festival no afecte el Wi-Fi de los empleados. Las respuestas que vienen de afuera se filtran, como en el caso real de arriba. Y el registro de contabilidad guarda el seudónimo, no la identidad, durante el plazo que pida la ley.</p></div><figure class="fig fig-arquitectura" id="11-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 500" style="min-width:760px" role="img" aria-label="Fibra Ejemplo en los dos papeles de OpenRoaming. A la izquierda, la plaza: el punto de acceso AP-PLAZA-1, que anuncia Passpoint con los consorcios de OpenRoaming y eduroam, y el servidor RADIUS de las plazas. Arriba en el centro, el DNS, que el servidor consulta con registros NAPTR y SRV para encontrar el servidor de la casa de cada visitante. En el centro, Internet con conexiones RadSec por TLS en el puerto 2083 y la PKI de la WBA que firma los certificados de todos. A la derecha, dos proveedores de identidad: un operador móvil de otro país y el servidor de identidad de Fibra Ejemplo para sus clientes de viaje. Abajo, en gris, aaa-1 y aaa-2 de la sede, separados del tráfico de las plazas">
+  <defs>
+    <marker id="a114-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a114-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+  </defs>
+  <rect x="20" y="20" width="280" height="330" rx="14" class="d-oper"/>
+  <text x="36" y="44" class="t t-xs t-b k-oper">FIBRA EJEMPLO COMO LUGAR (ANP)</text>
+  <rect x="330" y="20" width="300" height="330" rx="14" class="d-inet"/>
+  <text x="346" y="44" class="t t-xs t-b k-inet">INTERNET</text>
+  <rect x="660" y="20" width="280" height="330" rx="14" class="d-sis"/>
+  <text x="676" y="44" class="t t-xs t-b k-sis">PROVEEDORES DE IDENTIDAD (IdP)</text>
+  <g class="t" style="font-size:12px">
+    <rect x="40" y="64" width="240" height="96" rx="10" class="c-enl"/>
+    <text x="54" y="88" class="t-b">AP-PLAZA-1</text>
+    <text x="54" y="108">Passpoint · WPA3-Enterprise</text>
+    <text x="54" y="126" class="t-mono" style="font-size:11px">RCOI 5A-03-BA-00-00</text>
+    <text x="54" y="142" class="t-mono" style="font-size:11px">RCOI 00-1B-C5-04-60</text>
+    <rect x="40" y="200" width="240" height="120" rx="10" class="c-apl"/>
+    <text x="54" y="224" class="t-b">RADIUS de las plazas</text>
+    <text x="54" y="244">pide CUI, pone Operator-Name</text>
+    <text x="54" y="262">VLAN de solo Internet</text>
+    <text x="54" y="280">filtra lo que viene de afuera</text>
+    <text x="54" y="304" class="t-m">certificado de la PKI de la WBA</text>
+    <line x1="160" y1="160" x2="160" y2="198" class="ln" marker-end="url(#a114-fl)"/>
+
+    <rect x="370" y="64" width="220" height="70" rx="10" class="caja"/>
+    <text x="384" y="88" class="t-b">DNS</text>
+    <text x="384" y="106" class="t-mono" style="font-size:11px">NAPTR aaa+auth:radius.tls.tcp</text>
+    <text x="384" y="122" class="t-mono" style="font-size:11px">SRV _radsec._tcp … 2083</text>
+    <rect x="370" y="270" width="220" height="56" rx="10" class="c-tra"/>
+    <text x="384" y="292" class="t-b">PKI de la WBA</text>
+    <text x="384" y="310">firma los certificados de todos</text>
+
+    <rect x="680" y="80" width="240" height="80" rx="10" class="caja"/>
+    <text x="694" y="104" class="t-b">Operador móvil de otro país</text>
+    <text x="694" y="122">el turista con su perfil</text>
+    <text x="694" y="140" class="t-m">EAP-TLS, EAP-TTLS o EAP-AKA'</text>
+    <rect x="680" y="200" width="240" height="96" rx="10" class="c-apl"/>
+    <text x="694" y="224" class="t-b">Identidad de Fibra Ejemplo</text>
+    <text x="694" y="242" class="t-mono" style="font-size:11px">fibraejemplo.example</text>
+    <text x="694" y="260">sus clientes de viaje,</text>
+    <text x="694" y="278">con perfil de la aplicación</text>
+  </g>
+  <path d="M280 236 C330 200 340 130 368 104" class="ln" style="stroke-width:1.8" marker-end="url(#a114-fl)"/>
+  <text x="350" y="172" class="t t-m" style="font-size:12px">① busca</text>
+  <path d="M282 252 C460 230 520 140 678 124" class="ln s-tra" style="stroke-width:2.6" marker-end="url(#a114-tra)"/>
+  <text x="404" y="254" class="t k-tra t-b" style="font-size:12px">② RadSec (TLS, 2083)</text>
+  <path d="M500 330 C560 350 620 300 678 270" class="ln s-tra ln-d" style="stroke-width:2.2" marker-end="url(#a114-tra)"/>
+  <text x="520" y="362" class="t k-tra" style="font-size:12px">pedidos de sus clientes en lugares ajenos</text>
+
+  <rect x="20" y="400" width="920" height="80" rx="12" class="caja" style="stroke-dasharray:6 4"/>
+  <text x="36" y="426" class="t t-b">Sede: aaa-1 y aaa-2</text>
+  <text x="36" y="448" class="t" style="font-size:12px">El Wi-Fi de los empleados va a otros servidores o a otra política: un festival en la plaza no debe afectar a la sede.</text>
+  <text x="36" y="466" class="t t-m" style="font-size:12px">Los pedidos de la federación nunca llegan a la política de los empleados.</text>
+</svg></div><figcaption><b>Fibra Ejemplo en los dos papeles de OpenRoaming.</b> A la izquierda, la plaza: el punto de acceso <code>AP-PLAZA-1</code>, que anuncia Passpoint con los consorcios de OpenRoaming y eduroam, y el servidor RADIUS de las plazas. Arriba en el centro, el DNS, que el servidor consulta para encontrar el servidor de la casa de cada visitante (NAPTR y SRV). Al centro, Internet, con las conexiones RadSec (TLS por el puerto 2083) y la PKI de la WBA que firma los certificados de todos. A la derecha, dos proveedores de identidad: un operador móvil de otro país, al que pertenece el turista, y el propio servidor de identidad de Fibra Ejemplo, al que llegan los pedidos de sus clientes cuando están de viaje. Abajo, en gris, <code>aaa-1</code> y <code>aaa-2</code> de la sede, separados del tráfico de las plazas.</figcaption></figure><div class="prose"><p>Recorre el camino de distintas personas en distintos lugares.</p></div><div class="lab" id="11-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Viaja con tu identidad</h3></div><p class="hint">Elige una persona (una estudiante de eduroam, un turista con perfil de su operador móvil, Carmen Díaz con el perfil de Fibra Ejemplo) y un lugar (una universidad de otro país, una plaza de Fibra Ejemplo, un aeropuerto lejano). Avanza salto por salto y mira qué servidor recibe el pedido, qué ve en cada salto y cómo vuelve la respuesta, con su seudónimo.</p><style>
+[id="11-lab-2"] svg{min-width:600px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="11-lab-2"] .a11b-h{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="11-lab-2"] .a11b-h.act{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.5}
+[id="11-lab-2"] .a11b-h.casa{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="11-lab-2"] .a11b-h.dns{fill:var(--grid);stroke:var(--line);stroke-dasharray:4 3}
+[id="11-lab-2"] .a11b-tb{fill:var(--ink);font-size:12px;font-weight:700}
+[id="11-lab-2"] .a11b-ts{fill:var(--muted);font-size:11px}
+[id="11-lab-2"] .a11b-l{stroke:var(--line);stroke-width:2;fill:none}
+[id="11-lab-2"] .a11b-l.ida{stroke:var(--warm);stroke-width:3}
+[id="11-lab-2"] .a11b-l.vuelta{stroke:var(--good);stroke-width:3}
+[id="11-lab-2"] .a11b-l.tls{stroke-dasharray:8 3}
+[id="11-lab-2"] .a11b-pk{fill:var(--warm)}
+[id="11-lab-2"] .a11b-pk.v{fill:var(--good)}
+</style>
+<div class="opciones">
+  <label>Persona
+    <select id="a11b-per">
+      <option value="est">Estudiante de universidad.example (eduroam)</option>
+      <option value="tur">Turista con perfil de su operador móvil (OpenRoaming)</option>
+      <option value="car">Carmen Díaz con perfil de Fibra Ejemplo (OpenRoaming)</option>
+    </select></label>
+  <label>Lugar
+    <select id="a11b-lug">
+      <option value="uni">Una universidad de otro país (red eduroam)</option>
+      <option value="pla">Una plaza de Fibra Ejemplo (Passpoint: OpenRoaming y eduroam)</option>
+      <option value="aer">Un aeropuerto lejano (Passpoint: solo OpenRoaming)</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="a11b-sig" class="primary">Siguiente salto ▶</button>
+  <button type="button" id="a11b-cero">Volver al principio</button>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a11b-svg" viewBox="0 0 720 200" role="img" aria-label="El camino del pedido de la persona elegida, salto por salto, desde el punto de acceso hasta el servidor de su casa y de vuelta"></svg></div>
+<div class="readout texto" id="a11b-out" aria-live="polite"></div>
+<p class="hint">Los lugares, las instituciones y los operadores son de ejemplo. Los números de los seudónimos (CUI) son inventados: cada lugar recibe uno distinto para la misma persona.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Una federación en tu computadora</h3></div><p>Vas a usar el proyecto de ejemplo del curso (<code>aaa-ejemplo</code>, con su entorno de Python instalado como dice su <code>README.md</code>). Su solución del capítulo levanta, dentro del mismo programa y en <code>127.0.0.1</code>, el proxy de la plaza, un proxy de federación, <code>aaa-1</code> y el servidor de <code>universidad.example</code>, y manda pedidos como si vinieran de <code>AP-PLAZA-1</code>. Los secretos y contraseñas son de laboratorio. En la carpeta <code>aaa-ejemplo</code>, con el entorno activado:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m cap11.solucion</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Sigue el pedido de la estudiante de <code>universidad.example</code>: anota por qué proxies pasa.</span></li><li><span>Compara con el pedido de una persona de Fibra Ejemplo en la misma plaza.</span></li><li><span>Mira el pedido de un dominio que nadie reclama y dónde se rechaza.</span></li><li><span>Al final, lee qué vio el servidor de la universidad.</span></li></ol><p><b>Qué observar:</b> el pedido de la estudiante sale del proxy de la plaza hacia el proxy de la federación y de ahí a su universidad, y la respuesta vuelve por el mismo camino: el servidor de la universidad lo recibe con <code>Operator-Name = 1fibraejemplo.example</code> y dos <code>Proxy-State</code>, uno por cada proxy. La respuesta trae un <code>Chargeable-User-Identity</code> que es el mismo en cada visita y no dice quién es. La persona de Fibra Ejemplo se queda en casa, en <code>aaa-1</code>, y el dominio desconocido se rechaza en el proxy de la federación, sin molestar a nadie más. El ejemplo usa RADIUS con secretos y contraseñas simples, como la jerarquía clásica; en una federación real los pedidos llevan EAP y viajan por RadSec.</p></div></section>
+<section><h2>La red móvil también autentica por Wi-Fi: EAP-SIM y EAP-AKA</h2><div class="prose"><p>Hay un proveedor de identidad que ya tiene una credencial en cada teléfono, sin instalar nada: el operador móvil, con la <b>SIM</b>. La tarjeta SIM (<i>Subscriber Identity Module</i>, módulo de identidad del suscriptor) guarda una clave secreta que comparte con el operador y que nunca sale de ella. La red móvil la usa para autenticar al teléfono cada vez que se conecta a una antena. Tres métodos EAP llevan esa misma autenticación al Wi-Fi:</p><ul><li><b>EAP-SIM</b> (<a href="https://www.rfc-editor.org/rfc/rfc4186" target="_blank" rel="noopener">RFC 4186</a>, tipo 18): usa el mecanismo de la red 2G. Hoy es de compatibilidad.</li><li><b>EAP-AKA</b> (<a href="https://www.rfc-editor.org/rfc/rfc4187" target="_blank" rel="noopener">RFC 4187</a>, tipo 23): usa la <b>AKA</b> (<i>Authentication and Key Agreement</i>, autenticación y acuerdo de claves) de 3G y 4G, en la que el teléfono también comprueba que la red es la de su operador.</li><li><b>EAP-AKA'</b> (EAP-AKA prima; <a href="https://www.rfc-editor.org/rfc/rfc5448" target="_blank" rel="noopener">RFC 5448</a>, actualizada por la <a href="https://www.rfc-editor.org/rfc/rfc9048" target="_blank" rel="noopener">RFC 9048</a>; tipo 50): la versión mejorada que usan 4G y 5G.</li></ul><p>La identidad tiene una forma fija que los proxies saben enrutar: un número derivado de la SIM y un dominio que dice a qué operador pertenece, como <code>…@wlan.mnc001.mcc001.3gppnetwork.org</code>, donde los números son el código de país (MCC) y el de operador (MNC). Como ese número identifica a la persona, los métodos usan <b>seudónimos</b> que cambian en cada autenticación, para que un espía en el aire no pueda seguir a nadie.</p><p>El camino del pedido es el de siempre: el punto de acceso pregunta por RADIUS, el pedido llega por proxies (o por OpenRoaming) al servidor AAA del operador móvil, y ese servidor consulta la base de suscriptores de la red móvil con <b>Diameter</b>, el protocolo de la red móvil que es tema del <a href="13-diameter-en-movil.html">capítulo 13</a>. Para Fibra Ejemplo, que va a vender telefonía móvil sobre la red de otro operador, esto abre una puerta interesante: sus futuros clientes móviles podrían entrar solos al Wi-Fi de las plazas con su SIM, y su tráfico se descargaría de la red móvil.</p></div><figure class="fig fig-arquitectura" id="11-diagrama-5"><div class="lienzo"><svg viewBox="0 0 960 330" style="min-width:760px" role="img" aria-label="De la SIM al Wi-Fi. De izquierda a derecha: el teléfono con su SIM; el punto de acceso de una plaza, con el que habla EAP-AKA prima sobre la red local; el servidor RADIUS de las plazas, que mira el dominio wlan.mnc.mcc.3gppnetwork.org y reenvía; el servidor AAA del operador móvil, que recibe por RADIUS; y la base de suscriptores de la red móvil, a la que el servidor AAA le pide los vectores de autenticación por Diameter. Abajo, lo que viaja en el aire: un seudónimo, no el número de la SIM">
+  <defs>
+    <marker id="a115-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a115-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a115-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+  </defs>
+  <g class="t" style="font-size:12px">
+    <rect x="20" y="60" width="150" height="100" rx="10" class="caja"/><text x="95" y="88" text-anchor="middle" class="t-b">Teléfono</text><text x="95" y="108" text-anchor="middle">con SIM</text><text x="95" y="134" text-anchor="middle" class="t-m">la clave nunca</text><text x="95" y="150" text-anchor="middle" class="t-m">sale de la SIM</text>
+    <rect x="210" y="60" width="150" height="100" rx="10" class="c-enl"/><text x="285" y="88" text-anchor="middle" class="t-b">Punto de acceso</text><text x="285" y="108" text-anchor="middle">de una plaza</text>
+    <rect x="400" y="60" width="160" height="100" rx="10" class="c-apl"/><text x="480" y="88" text-anchor="middle" class="t-b">RADIUS</text><text x="480" y="108" text-anchor="middle">de las plazas</text><text x="480" y="134" text-anchor="middle" class="t-m">enruta por el</text><text x="480" y="150" text-anchor="middle" class="t-m">dominio 3GPP</text>
+    <rect x="600" y="60" width="160" height="100" rx="10" class="c-apl"/><text x="680" y="88" text-anchor="middle" class="t-b">Servidor AAA</text><text x="680" y="108" text-anchor="middle">del operador móvil</text>
+    <rect x="800" y="60" width="140" height="100" rx="10" class="c-tra"/><text x="870" y="88" text-anchor="middle" class="t-b">Suscriptores</text><text x="870" y="108" text-anchor="middle">de la red móvil</text><text x="870" y="134" text-anchor="middle" class="t-m">(capítulo 13)</text>
+  </g>
+  <line x1="170" y1="110" x2="208" y2="110" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a115-enl)"/>
+  <line x1="360" y1="110" x2="398" y2="110" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a115-apl)"/>
+  <line x1="560" y1="110" x2="598" y2="110" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a115-apl)"/>
+  <line x1="760" y1="110" x2="798" y2="110" class="ln s-tra" style="stroke-width:2.4" marker-end="url(#a115-tra)"/>
+  <g class="t t-b" style="font-size:12px">
+    <text x="189" y="48" text-anchor="middle" class="k-enl">EAP-AKA'</text>
+    <text x="379" y="48" text-anchor="middle" class="k-apl">RADIUS</text>
+    <text x="579" y="48" text-anchor="middle" class="k-apl">RADIUS</text>
+    <text x="779" y="48" text-anchor="middle" class="k-tra">Diameter</text>
+  </g>
+  <rect x="20" y="196" width="920" height="110" rx="12" class="caja"/>
+  <g class="t" style="font-size:12px">
+    <text x="36" y="220" class="t-b">Lo que viaja en el aire</text>
+    <text x="36" y="242">Primera vez: una identidad derivada de la SIM, con el dominio del operador:</text>
+    <text x="36" y="262" class="t-mono" style="font-size:11px">6…@wlan.mnc001.mcc001.3gppnetwork.org</text>
+    <text x="36" y="286">Después: un seudónimo que cambia en cada autenticación, para que nadie pueda seguir al teléfono por el aire.</text>
+  </g>
+</svg></div><figcaption><b>De la SIM al Wi-Fi.</b> De izquierda a derecha: el teléfono con su SIM; el punto de acceso de una plaza, con el que habla EAP-AKA' sobre la red local; el servidor RADIUS de las plazas, que mira el dominio <code>wlan.mnc….mcc….3gppnetwork.org</code> y reenvía; el servidor AAA del operador móvil, que recibe por RADIUS; y la base de suscriptores de la red móvil, a la que el servidor AAA le pide los vectores de autenticación por Diameter. Las flechas rosadas son RADIUS; la violeta, Diameter (capítulo 13). Abajo, lo que viaja en el aire: un seudónimo, no el número de la SIM.</figcaption></figure><div class="ml"><b>En la práctica</b><p>Cuando alguien de una universidad visitante dice «eduroam no me conecta aquí», la mayoría de las veces el problema no está en el lugar que lo recibe, sino en la configuración de su equipo o en su casa: una identidad sin dominio (<code>maria</code> en vez de <code>maria@universidad.example</code>), que ningún proxy sabe adónde mandar; un perfil configurado a mano sin la CA de su institución; o una contraseña vencida, que solo su institución puede ver. Por eso eduroam recomienda configurar los equipos con el instalador oficial (eduroam CAT, <code>cat.eduroam.org</code>), que pone el dominio, el método y la validación del servidor correctos. En el servidor del lugar visitado, el registro muestra si el pedido salió hacia la federación y qué volvió; con eso alcanza para saber de qué lado está el problema.</p></div><div class="prose"><p>La idea que cierra este capítulo: <b>en una federación nadie guarda las claves de todos. Cada organización autentica a los suyos, el lugar visitado solo pregunta, y la cadena de proxies o el DNS llevan el pedido a casa y la respuesta de vuelta.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuáles son los tres niveles de servidores de eduroam?</summary><p>El servidor de cada institución, el servidor nacional de cada país y el nivel superior, con servidores en tres continentes que conectan los nacionales entre sí.</p></details><details><summary>¿Por qué la identidad externa puede ser <code>anonymous@universidad.example</code> y aun así llegar a destino?</summary><p>Porque los proxies solo necesitan el dominio (lo que va después de la arroba) para saber adónde mandar el pedido; la identidad verdadera viaja dentro del túnel, que termina en el servidor de la casa.</p></details><details><summary>¿Para qué sirve <code>Chargeable-User-Identity</code>?</summary><p>Para que el lugar visitado reconozca a un mismo usuario con un seudónimo estable sin saber quién es; solo la institución de la casa puede asociarlo a una persona.</p></details><details><summary>¿Quién decide la VLAN de un visitante en una federación y por qué?</summary><p>El lugar visitado, porque es el único que conoce su red; si la respuesta de afuera trae una VLAN, la ignora.</p></details><details><summary>¿Qué permite Passpoint que no permite reconocer la red por su nombre?</summary><p>Que el teléfono pregunte al punto de acceso, antes de asociarse, qué consorcios, dominios y redes móviles acepta, y se conecte solo si coinciden con su perfil, aunque la red tenga cualquier nombre.</p></details><details><summary>¿Qué tres piezas usa OpenRoaming para que un lugar y un proveedor de identidad que no se conocen confíen entre sí?</summary><p>Passpoint en el punto de acceso, RadSec con descubrimiento por DNS entre los servidores, y certificados de la PKI de la WBA.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué son los códigos MCC y MNC y quién los asigna?<small>Pista: busca «Mobile Country Code UIT-T E.212».</small></li><li>¿Qué es GAS (<i>Generic Advertisement Service</i>) en 802.11u y por qué ANQP viaja dentro de él?<small>Pista: busca «802.11u GAS ANQP».</small></li><li>¿Qué es la «descarga de tráfico» (<i>Wi-Fi offload</i>) y por qué les interesa a los operadores móviles?<small>Pista: busca «mobile data offload Wi-Fi Passpoint».</small></li><li>¿Qué es la Online Sign-Up de Passpoint Release 2 y qué problema resuelve?<small>Pista: busca «Passpoint Release 2 online sign-up».</small></li><li>¿Qué es DNSSEC y por qué ayudaría al descubrimiento de servidores RadSec por DNS?<small>Pista: busca «DNSSEC <a href="https://www.rfc-editor.org/rfc/rfc7585" target="_blank" rel="noopener">RFC 7585</a> RADIUS dynamic discovery».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc7593" target="_blank" rel="noopener">RFC 7593: la arquitectura de eduroam (inglés) <small>norma</small></a><a class="vid" href="https://eduroam.org/where/" target="_blank" rel="noopener">Dónde hay eduroam (eduroam.org, inglés) <small>referencia</small></a><a class="vid" href="https://datatracker.ietf.org/doc/draft-tomas-openroaming/" target="_blank" rel="noopener">WBA OpenRoaming Wireless Federation, borrador del IETF (inglés) <small>referencia</small></a><a class="vid" href="https://www.wi-fi.org/discover-wi-fi/passpoint" target="_blank" rel="noopener">Passpoint (Wi-Fi Alliance, inglés) <small>referencia</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc4372" target="_blank" rel="noopener">RFC 4372: Chargeable User Identity (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5580" target="_blank" rel="noopener">RFC 5580: Operator-Name y ubicación en RADIUS y Diameter (inglés) <small>norma</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const T=[
+    {n:'Carmen Díaz',d:'perfil de Fibra Ejemplo',casa:'fibraejemplo.example',rc:['5A-03-BA-00-00'],realm:'fibraejemplo.example'},
+    {n:'Estudiante',d:'eduroam (universidad)',casa:'universidad.example',rc:['00-1B-C5-04-60'],realm:'universidad.example'},
+    {n:'Turista',d:'perfil de su operador',casa:'otro-operador.example',rc:['BA-A2-D0-00-00'],realm:'otro-operador.example'},
+    {n:'Cliente móvil',d:'SIM de Fibra Ejemplo',casa:'fibraejemplo.example',rc:[],realm:null,plmn:'001-01'},
+    {n:'Sin perfil',d:'teléfono sin Passpoint',casa:null,rc:[],realm:null}
+  ];
+  function calc(){
+    const rc=[];if($('#a11a-r1').checked)rc.push('5A-03-BA-00-00');if($('#a11a-r2').checked)rc.push('BA-A2-D0-00-00');if($('#a11a-r3').checked)rc.push('00-1B-C5-04-60');
+    const re=[];if($('#a11a-n1').checked)re.push('fibraejemplo.example');if($('#a11a-n2').checked)re.push('universidad.example');
+    const pl=$('#a11a-p1').checked?['001-01']:[];
+    const dom=document.querySelector('input[name="a11a-dom"]:checked').value==='fe'?'fibraejemplo.example':'plaza-municipal.example';
+    const res=T.map(t=>{
+      let por=null;
+      const r1=t.rc.find(x=>rc.includes(x));
+      if(r1) por='la baliza: su consorcio '+r1;
+      else if(t.realm&&re.includes(t.realm)) por='ANQP: el punto de acceso acepta el dominio '+t.realm;
+      else if(t.plmn&&pl.includes(t.plmn)) por='ANQP: el punto de acceso acepta su red móvil '+t.plmn+' (EAP-AKA\')';
+      if(!t.casa) return {e:'no',txt:'no tiene perfil Passpoint: solo podría usar una red abierta con portal.'};
+      if(!por){
+        let falta=t.rc.length?'ningún consorcio coincide ('+t.rc.join(', ')+')':'no hay consorcio en su perfil';
+        if(t.realm) falta+=' y el dominio '+t.realm+' no está en la lista';
+        if(t.plmn) falta+=' y la red móvil '+t.plmn+' no está en la lista';
+        return {e:'no',txt:'no se conecta: '+falta+'.'};
+      }
+      const enCasa=t.casa===dom;
+      return {e:enCasa?'casa':'visita',txt:'se conecta solo, '+(enCasa?'<b>en casa</b> (el dominio del operador de la red es el de su perfil)':'<b>de visita</b>')+'. Lo supo por '+por+'.'};
+    });
+    // dibujo
+    let h='<rect x="100" y="12" width="500" height="92" rx="10" class="a11a-ap"/><text x="116" y="34" class="a11a-tb">AP-PLAZA-1 · Passpoint</text>';
+    h+='<text x="116" y="54" class="a11a-ts">baliza:</text><text x="166" y="54" class="a11a-mono">'+(rc.join(' · ')||'ningún consorcio')+'</text>';
+    h+='<text x="116" y="72" class="a11a-ts">ANQP:</text><text x="166" y="72" class="a11a-mono">'+([].concat(re,pl).join(' · ')||'—')+'</text>';
+    h+='<text x="116" y="90" class="a11a-ts">red de:</text><text x="166" y="90" class="a11a-mono">'+dom+'</text>';
+    T.forEach((t,i)=>{
+      const x=10+i*138, r=res[i];
+      if(r.e!=='no') h+='<path d="M350 104 C350 150 '+(x+64)+' 150 '+(x+64)+' 190" class="a11a-l '+r.e+'"/>';
+      h+='<rect x="'+x+'" y="190" width="128" height="96" rx="10" class="a11a-tel '+r.e+'"/>';
+      h+='<text x="'+(x+64)+'" y="212" text-anchor="middle" class="a11a-tb">'+t.n+'</text><text x="'+(x+64)+'" y="230" text-anchor="middle" class="a11a-ts">'+t.d+'</text>';
+      h+='<text x="'+(x+64)+'" y="262" text-anchor="middle" class="a11a-tb" style="font-size:12px;fill:'+(r.e==='casa'?'var(--good)':r.e==='visita'?'var(--accent)':'var(--warm)')+'">'+(r.e==='casa'?'en casa':r.e==='visita'?'de visita':'no se conecta')+'</text>';
+    });
+    $('#a11a-svg').innerHTML=h;
+    const n=res.filter(r=>r.e!=='no').length;
+    $('#a11a-out').innerHTML='<span class="big">'+n+' de 5 teléfonos se conectan solos</span>'+T.map((t,i)=>'<span><b>'+t.n+'</b>: '+res[i].txt+'</span>').join('');
+  }
+  document.querySelectorAll('[id="11-lab-1"] input').forEach(i=>i.addEventListener('change',calc));
+  calc();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const P={
+    est:{n:'la estudiante',realm:'universidad.example',fed:'eduroam',casa:'RADIUS de la universidad',met:'EAP-TTLS'},
+    tur:{n:'el turista',realm:'otro-operador.example',fed:'openroaming',casa:'IdP de su operador',met:'EAP-TLS'},
+    car:{n:'Carmen',realm:'fibraejemplo.example',fed:'openroaming',casa:'Identidad de Fibra Ejemplo',met:'EAP-TLS'}
+  };
+  const L={
+    uni:{n:'la universidad',ap:'AP de la biblioteca',srv:'RADIUS de la universidad',op:'1universidad-visitada.example',acepta:['eduroam']},
+    pla:{n:'la plaza',ap:'AP-PLAZA-1',srv:'RADIUS de las plazas',op:'1fibraejemplo.example',acepta:['eduroam','openroaming']},
+    aer:{n:'el aeropuerto',ap:'AP del aeropuerto',srv:'RADIUS del aeropuerto',op:'4(identificador WBA del aeropuerto)',acepta:['openroaming']}
+  };
+  let paso=0, hops=[], ok=true, motivo='';
+  function armar(){
+    const p=P[$('#a11b-per').value], l=L[$('#a11b-lug').value], kp=$('#a11b-per').value, kl=$('#a11b-lug').value;
+    ok=l.acepta.includes(p.fed);
+    hops=[{n:l.ap,d:'autenticador',t:'El punto de acceso recibe <code>anonymous@'+p.realm+'</code> y arma el Access-Request.'},
+          {n:l.srv,d:'el lugar',t:'Agrega <code>Operator-Name = '+l.op+'</code> y un <code>Chargeable-User-Identity</code> vacío para pedir el seudónimo. Mira el dominio <code>'+p.realm+'</code>: no es suyo'+(kp==='car'&&kl==='pla'?'… salvo que sí: es de Fibra Ejemplo.':'.')}];
+    if(!ok){
+      motivo=kl==='uni'?'La universidad solo anuncia la red eduroam y su servidor solo reenvía a la jerarquía de eduroam: '+p.n+' no tiene identidad de eduroam, y su teléfono ni siquiera intenta conectarse.':'El aeropuerto solo anuncia el consorcio de OpenRoaming y '+p.n+' tiene un perfil de eduroam; universidad.example no está en OpenRoaming. El teléfono no encuentra coincidencia y no se conecta.';
+      hops=[{n:l.ap,d:'autenticador',t:motivo}];
+      return;
+    }
+    if(kl==='uni'){
+      hops.push({n:'Nacional del país',d:'eduroam',t:'No conoce <code>'+p.realm+'</code> en su país: lo sube al nivel superior. Solo lee el dominio; el resto viaja en el túnel.'});
+      hops.push({n:'Nivel superior',d:'eduroam',t:'Sabe a qué país pertenece el dominio y lo baja al servidor nacional de ese país.'});
+      hops.push({n:'Nacional del otro país',d:'eduroam',t:'Conoce a todas sus instituciones: lo entrega a <code>'+p.realm+'</code>.'});
+    } else if(kp==='car'&&kl==='pla'){
+      hops.push({n:'(sin búsqueda)',d:'el dominio es propio',dns:true,t:'Como <code>fibraejemplo.example</code> es de la casa, el servidor de las plazas manda el pedido directo a la identidad de Fibra Ejemplo, por la red interna. No hay federación de por medio.'});
+    } else {
+      const tag=p.fed==='eduroam'?'x-eduroam:radius.tls':'aaa+auth:radius.tls.tcp';
+      hops.push({n:'Búsqueda en DNS',d:'NAPTR y SRV',dns:true,t:'Busca el registro NAPTR <code>'+tag+'</code> de <code>'+p.realm+'</code> y el SRV que dice servidor y puerto 2083. Luego abre una conexión RadSec (TLS) y comprueba que el certificado del otro lado sea de la PKI de la federación.'});
+    }
+    hops.push({n:p.casa,d:'su casa',casa:true,t:'Abre el túnel '+p.met+' con el teléfono, comprueba la credencial de '+p.n+' y contesta Access-Accept con la clave para el punto de acceso y un seudónimo para '+l.n+'.'});
+  }
+  function dibujar(){
+    const n=hops.length, W=720, bw=Math.min(118,(W-20)/n-14), gap=(W-20-bw*n)/Math.max(1,n-1);
+    const total=ok?2*(n-1):0;
+    const x=i=>10+i*(bw+gap);
+    let h='';
+    for(let i=0;i<n-1;i++){
+      const ida=paso>i&&paso<=n-1, vu=paso>=n-1+(n-1-i);
+      const tls=hops[i].dns&&!hops[i].n.startsWith('(');
+      h+='<line x1="'+(x(i)+bw)+'" y1="80" x2="'+x(i+1)+'" y2="80" class="a11b-l'+(ida||paso>n-1?' ida':'')+(tls?' tls':'')+'"/>';
+      h+='<line x1="'+(x(i)+bw)+'" y1="118" x2="'+x(i+1)+'" y2="118" class="a11b-l'+(vu?' vuelta':'')+'"/>';
+    }
+    hops.forEach((hp,i)=>{
+      const act=(paso<=n-1&&paso===i)||(paso>n-1&&i===2*(n-1)-paso);
+      h+='<rect x="'+x(i)+'" y="50" width="'+bw+'" height="96" rx="10" class="a11b-h'+(hp.casa?' casa':'')+(hp.dns?' dns':'')+(act?' act':'')+'"/>';
+      const pal=hp.n.split(' '), lin=[];let cur='';pal.forEach(w=>{if((cur+' '+w).trim().length>14){lin.push(cur.trim());cur=w;}else cur+=' '+w;});lin.push(cur.trim());
+      lin.slice(0,3).forEach((t,k)=>{h+='<text x="'+(x(i)+bw/2)+'" y="'+(74+k*16)+'" text-anchor="middle" class="a11b-tb">'+t+'</text>';});
+      h+='<text x="'+(x(i)+bw/2)+'" y="136" text-anchor="middle" class="a11b-ts">'+hp.d+'</text>';
+    });
+    h+='<text x="10" y="30" class="a11b-ts">ida (naranja) · vuelta (verde) · punteado: RadSec por TLS</text>';
+    $('#a11b-svg').innerHTML=h;
+    let t;
+    if(!ok){t='<span class="big warn">No se conecta</span><span>'+motivo+'</span>';$('#a11b-sig').disabled=true;}
+    else if(paso<=n-1){t='<span class="big">Ida, salto '+(paso+1)+' de '+n+': '+hops[paso].n+'</span><span>'+hops[paso].t+'</span>';$('#a11b-sig').disabled=false;}
+    else {
+      const i=2*(n-1)-paso, l=L[$('#a11b-lug').value];
+      t='<span class="big">Vuelta: '+hops[i].n+'</span>';
+      if(i===0) t+='<span class="ok">El punto de acceso recibe el Access-Accept con la clave, hace el saludo de cuatro pasos y abre la puerta. '+(i===0?'':'')+'</span><span>El lugar se queda con un seudónimo, <code>CUI = '+({uni:'7f3a…91c2',pla:'c41e…08ab',aer:'2b9d…e771'})[$('#a11b-lug').value]+'</code>, que no dice quién es la persona. Saltos totales: '+total+'.</span>';
+      else if(i===1) t+='<span>'+l.srv.replace('RADIUS','El RADIUS')+' filtra la respuesta: se queda con el sí, la clave y el seudónimo, ignora cualquier VLAN de afuera y pone la suya de invitados.</span>';
+      else t+='<span>Devuelve la respuesta por el mismo camino, sin abrir el túnel.</span>';
+      $('#a11b-sig').disabled=paso>=total;
+    }
+    $('#a11b-out').innerHTML=t;
+  }
+  function reset(){armar();paso=0;dibujar();}
+  ['#a11b-per','#a11b-lug'].forEach(s=>$(s).addEventListener('change',reset));
+  $('#a11b-sig').addEventListener('click',()=>{paso++;dibujar();});
+  $('#a11b-cero').addEventListener('click',()=>{paso=0;dibujar();});
+  reset();
+})();
+</script>
+</body>
+</html>

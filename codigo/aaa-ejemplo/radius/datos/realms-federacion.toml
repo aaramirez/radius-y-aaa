@@ -1,0 +1,17 @@
+# ============================================================================
+#  El proxy de la federación (capítulo 11), como el de un país en eduroam o un
+#  hub de OpenRoaming. No autentica a nadie: solo sabe a qué servidor va cada
+#  dominio. LABORATORIO: secretos inventados (en la vida real, RadSec con certificados).
+# ============================================================================
+
+[proxy]
+nombre = "proxy-federacion"
+
+[clientes.proxy-plaza]
+tipo = "proxy"
+secreto = "lab-secreto-plaza-federacion"
+
+[realms."universidad.example"]
+servidores = [ { nombre = "radius-universidad", direccion = "127.0.0.1:1832", secreto = "lab-secreto-federacion-universidad" } ]
+
+# Sin DEFAULT: un dominio que ninguna institución reclama se rechaza aquí.

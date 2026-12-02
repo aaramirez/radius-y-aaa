@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Contar y cambiar · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="contar-y-cambiar">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 06 DE 16</span><h1>Contar y cambiar en caliente: accounting, CoA y Disconnect</h1><p class="lede">RADIUS no termina cuando dice «adelante». Mientras dura la sesión, el equipo de red le manda postales con lo que pasa, y el servidor puede volver a hablarle para cambiar los permisos o cerrar la puerta sin esperar a que el usuario se vaya. Este capítulo abre las dos conversaciones: la que cuenta y la que cambia.</p></header>
+<section><div class="prose"><p>Martes, 10:12. El antivirus de la sede de Fibra Ejemplo levanta una alarma: una laptop del área de finanzas está tocando, uno por uno, todos los puertos de las impresoras del tercer piso. Irene, la responsable de seguridad y dueña del sistema AAA de la sede, necesita dos cosas, y las necesita ya.</p><p>La primera es <b>saber</b>: desde cuándo está conectada esa laptop, por qué puerto o por qué punto de acceso, con qué cuenta y cuánto tráfico movió. La segunda es <b>actuar</b>: sacarla de la red de empleados ahora, sin bajar tres pisos a desenchufar un cable y sin apagar el switch entero.</p><p>Las dos cosas las hace RADIUS, con dos conversaciones nuevas. Hasta aquí, RADIUS solo hablaba al entrar. En este capítulo el equipo de red sigue hablando durante toda la sesión, para contar lo que pasa, y el servidor, por primera vez, habla sin que le pregunten, para cambiar lo que ya decidió.</p></div><div class="analogia"><b>Imagínalo así</b><p>Vuelve al edificio de oficinas del capítulo 1. El torniquete no solo deja pasar: anota en un libro la hora de entrada, cada cierto rato marca «sigue adentro, en el piso 3» y, a la salida, la hora y cuántas horas estuvo. Si una noche se corta la luz, el libro queda con entradas sin salida, y a la mañana siguiente alguien tiene que cerrarlas. Y a veces es la administración la que llama a la recepción: «a la persona de la tarjeta 214, que ya está adentro, quítale el acceso al piso 5» o, si hace falta, «acompáñala a la salida». La recepción busca a la persona, cumple y contesta «hecho» o «no pude, y este es el motivo».</p></div></section>
+<section><h2>La contabilidad: Start, Interim-Update y Stop</h2><div class="prose"><p>La tercera pregunta de <b>AAA</b> (<i>Authentication, Authorization and Accounting</i>, autenticación, autorización y contabilidad) es «¿cuánto usaste?», y en RADIUS se responde con la <b>contabilidad</b> (<i>accounting</i>): mensajes que el equipo de red le manda al servidor para contar la vida de cada sesión. La define la <b><a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a></b>, escrita en el año 2000 junto con la <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> de la autenticación.</p><p>El que manda los registros es el mismo equipo que preguntó al entrar: el <b>NAS</b> (<i>Network Access Server</i>, servidor de acceso a la red), que en la sede de Fibra Ejemplo es un punto de acceso Wi-Fi como <code>AP-SEDE-07</code>, un switch como <code>SW-SEDE-3</code> o un concentrador de la red privada virtual como <code>VPN-1</code>. Lo recibe <code>aaa-1</code>, el servidor RADIUS de la sede, o su gemelo <code>aaa-2</code>.</p><p>La contabilidad usa su propio par de mensajes y su propio puerto:</p><ul><li><b>Accounting-Request</b> (pedido de contabilidad, código 4): el NAS cuenta algo. Va al puerto <b>1813</b> de <b>UDP</b> (<i>User Datagram Protocol</i>, protocolo de datagramas de usuario), el transporte sin conexión que usa RADIUS desde el principio.</li><li><b>Accounting-Response</b> (respuesta de contabilidad, código 5): el servidor confirma «anotado». No lleva ninguna decisión, solo el acuse de recibo.</li></ul><p>Qué clase de registro es lo dice el atributo <b><code>Acct-Status-Type</code></b> (número 40). Los tres valores de toda sesión son:</p><div class="tbl"><table><thead><tr><th>Valor</th><th>Nombre</th><th>Cuándo lo manda el NAS</th><th>Qué lleva además</th></tr></thead><tbody><tr><td>1</td><td><code>Start</code></td><td>Apenas se abre la sesión, después del Access-Accept</td><td>Quién, por dónde, el identificador de la sesión</td></tr><tr><td>3</td><td><code>Interim-Update</code></td><td>Cada cierto tiempo, mientras la sesión sigue</td><td>Los totales acumulados hasta ahora: tiempo, bytes y paquetes</td></tr><tr><td>2</td><td><code>Stop</code></td><td>Cuando la sesión termina</td><td>Los totales finales y el motivo del fin</td></tr></tbody></table></div><p>El <b>Interim-Update</b> (actualización intermedia) no estaba en la <a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a> original como tal: lo agregó la <b><a href="https://www.rfc-editor.org/rfc/rfc2869" target="_blank" rel="noopener">RFC 2869</a></b>, junto con el atributo <b><code>Acct-Interim-Interval</code></b> (número 85), con el que el servidor le dice al NAS, en el Access-Accept, cada cuántos segundos quiere un aviso. La norma pone un piso de 60 segundos y recomienda no bajar de 600. Fibra Ejemplo usa 600 en la sede: un aviso cada diez minutos por cada laptop, teléfono y túnel abierto.</p><p>Una regla de la <a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a> ordena todo lo demás: <b>el servidor solo contesta si pudo guardar el registro.</b> Si el disco está lleno o la base no responde, se calla, y el NAS reintenta. Así, un Accounting-Response quiere decir «está escrito», no «lo recibí». El curso «Automatizar el BNG» construye un receptor así en <a href="https://aaramirez.github.io/automatizacion-del-bng/09-contabilidad-y-registros.html" target="_blank" rel="noopener">Contabilidad y registros</a>.</p></div><figure class="fig fig-flujo" id="06-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 620" style="min-width:760px" role="img" aria-label="Flujo de la contabilidad de una sesión de Wi-Fi entre la laptop de Graciela, el punto de acceso AP-SEDE-07 y el servidor aaa-1. Primero la autenticación, con un Access-Accept que trae Acct-Interim-Interval igual a 600 y Class. Luego el Accounting-Request Start al puerto 1813 y su Accounting-Response; cada diez minutos un Interim-Update con los contadores acumulados y su respuesta; al cerrar la laptop, el Stop con los totales y Acct-Terminate-Cause igual a User-Request, y la última respuesta. A la derecha, las fases: autenticación, inicio, intermedios y fin.">
+  <defs>
+    <marker id="a6f1-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a6f1-gris" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a6f1-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <symbol id="a6f1-lap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></g></symbol>
+    <symbol id="a6f1-ap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/><path d="M12 13v1"/></g></symbol>
+    <symbol id="a6f1-srv" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h5M12 17.5h5"/></g></symbol>
+  </defs>
+
+  <rect x="60" y="14" width="180" height="56" rx="10" class="caja"/>
+  <use href="#a6f1-lap" x="70" y="25" width="32" height="32" class="ico"/>
+  <text x="110" y="38" class="t t-b">Laptop</text><text x="110" y="56" class="t t-s t-m">de Graciela</text>
+  <rect x="330" y="14" width="180" height="56" rx="10" class="caja"/>
+  <use href="#a6f1-ap" x="340" y="25" width="32" height="32" class="ico"/>
+  <text x="380" y="38" class="t t-b">AP-SEDE-07</text><text x="380" y="56" class="t t-s t-m">el NAS</text>
+  <rect x="600" y="14" width="180" height="56" rx="10" class="c-apl"/>
+  <use href="#a6f1-srv" x="610" y="25" width="32" height="32" class="ico"/>
+  <text x="650" y="38" class="t t-b">aaa-1</text><text x="650" y="56" class="t t-s">RADIUS de la sede</text>
+
+  <line x1="150" y1="70" x2="150" y2="590" class="vida"/>
+  <line x1="420" y1="70" x2="420" y2="590" class="vida"/>
+  <line x1="690" y1="70" x2="690" y2="590" class="vida"/>
+
+  
+  <g class="apagado">
+    <line x1="150" y1="104" x2="418" y2="104" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a6f1-enl)"/>
+    <text x="160" y="97" class="t t-s">se asocia y se autentica</text>
+    <line x1="420" y1="124" x2="688" y2="124" class="ln" style="stroke-width:2" marker-end="url(#a6f1-gris)"/>
+    <text x="430" y="117" class="t t-s">Access-Request · 1812</text>
+  </g>
+  <line x1="690" y1="158" x2="422" y2="158" class="ln" style="stroke-width:2" marker-end="url(#a6f1-gris)"/>
+  <text x="434" y="150" class="t t-s"><tspan class="t-b">Access-Accept</tspan> · Acct-Interim-Interval = 600</text>
+  <text x="434" y="176" class="t t-s t-mono">Class = grupo=ti;vlan=130;dec=7f3a91</text>
+
+  
+  <line x1="420" y1="226" x2="688" y2="226" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a6f1-apl)"/>
+  <text x="430" y="210" class="t t-s">① <tspan class="t-b">Accounting-Request · Start</tspan> · 1813</text>
+  <text x="430" y="244" class="t t-s t-mono t-m">Acct-Session-Id = AP07-5f21-0042 · Class</text>
+  <line x1="690" y1="270" x2="422" y2="270" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a6f1-apl)"/>
+  <text x="470" y="290" class="t t-s">② Accounting-Response · «anotado»</text>
+
+  
+  <text x="160" y="330" class="t t-s t-m">navega diez minutos…</text>
+  <line x1="420" y1="350" x2="688" y2="350" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a6f1-apl)"/>
+  <text x="430" y="342" class="t t-s">③ <tspan class="t-b">Interim-Update</tspan></text>
+  <text x="430" y="368" class="t t-s t-mono t-m">Session-Time = 600 · Output-Octets = 812 MB</text>
+  <line x1="690" y1="392" x2="422" y2="392" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a6f1-apl)"/>
+  <text x="470" y="412" class="t t-s">④ Accounting-Response</text>
+  <text x="430" y="438" class="t t-s t-m">… uno cada 600 s, siempre con totales acumulados</text>
+
+  
+  <line x1="150" y1="472" x2="418" y2="472" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a6f1-enl)"/>
+  <text x="160" y="465" class="t t-s">cierra la laptop</text>
+  <line x1="420" y1="508" x2="688" y2="508" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a6f1-apl)"/>
+  <text x="430" y="500" class="t t-s">⑤ <tspan class="t-b">Stop</tspan> · totales finales</text>
+  <text x="430" y="526" class="t t-s t-mono t-m">Acct-Terminate-Cause = User-Request</text>
+  <line x1="690" y1="552" x2="422" y2="552" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a6f1-apl)"/>
+  <text x="470" y="572" class="t t-s">⑥ Accounting-Response</text>
+
+  <g class="t t-xs t-b">
+    <path d="M810 96v90" class="ln" style="stroke-width:3"/><text x="822" y="132" class="t-m">AUTENTICACIÓN</text><text x="822" y="146" class="t-m">puerto 1812</text>
+    <path d="M810 200v96" class="ln s-apl" style="stroke-width:3"/><text x="822" y="240" class="k-apl">INICIO</text><text x="822" y="254" class="t-m">1 registro</text>
+    <path d="M810 320v124" class="ln s-apl" style="stroke-width:3"/><text x="822" y="374" class="k-apl">INTERMEDIOS</text><text x="822" y="388" class="t-m">1 cada 10 min</text>
+    <path d="M810 486v96" class="ln s-apl" style="stroke-width:3"/><text x="822" y="526" class="k-apl">FIN</text><text x="822" y="540" class="t-m">1 registro, con motivo</text>
+  </g>
+  <text x="480" y="610" text-anchor="middle" class="t t-s t-m">Cada registro se contesta solo después de escribirse. Las líneas punteadas no llevan datos de la sesión.</text>
+</svg></div><figcaption><b>La contabilidad de una sesión de Wi-Fi.</b> Tres participantes: la laptop de Graciela, el punto de acceso <code>AP-SEDE-07</code> y el servidor <code>aaa-1</code>; el tiempo corre hacia abajo. Arriba, en gris, la autenticación que ya conoces (Access-Request y Access-Accept, que trae <code>Acct-Interim-Interval = 600</code> y un <code>Class</code>). ① El punto de acceso manda el Start al puerto 1813 y ② <code>aaa-1</code> contesta Accounting-Response después de escribirlo. ③ Cada diez minutos llega un Interim-Update con los contadores acumulados, y ④ su respuesta. ⑤ Graciela cierra la laptop: el punto de acceso manda el Stop con los totales y <code>Acct-Terminate-Cause = User-Request</code>, y ⑥ la última respuesta. A la derecha, las tres fases de la sesión y cuántos registros deja cada una.</figcaption></figure><div class="prose"><p>Fíjate en lo que <b>no</b> hace la contabilidad: no decide nada. Si el servidor no contesta un Start, la sesión sigue igual; el NAS solo reintenta. La puerta la abrió el Access-Accept; la contabilidad es el libro del torniquete.</p></div></section>
+<section><h2>Identificar la sesión: Acct-Session-Id, Class y los contadores</h2><div class="prose"><p>Un registro suelto no sirve de mucho. Para que el Start, los intermedios y el Stop cuenten la misma historia tienen que poder unirse, y para eso hay tres piezas.</p><p><b><code>Acct-Session-Id</code></b> (número 44, identificador de sesión de contabilidad) es un texto que el NAS inventa al abrir la sesión y repite en todos sus registros. La <a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a> lo exige en cada Accounting-Request. Es único <b>dentro de ese NAS</b>, no en toda la red: dos puntos de acceso pueden repetir el mismo. Por eso la llave de una sesión en la base es el par «qué NAS» (<code>NAS-Identifier</code> o <code>NAS-IP-Address</code>) y «qué identificador». Un NAS cuidadoso le agrega la hora de arranque, para no repetir identificadores después de reiniciarse.</p><p><b><code>Class</code></b> (número 25, clase) va en el sentido contrario. Lo pone el <b>servidor</b> en el Access-Accept, y el NAS lo devuelve sin tocarlo en cada registro de contabilidad de esa sesión. Para el NAS es una caja cerrada; para el servidor es una etiqueta que ata lo que se cuenta con lo que se decidió. <code>aaa-1</code> pone en <code>Class</code> algo como <code>grupo=ti;vlan=130;dec=7f3a91</code>: cuando llegue el Stop, sabrá qué política aplicó, aunque el directorio haya cambiado mientras tanto, y aunque el pedido haya pasado por proxies, como se ve en el capítulo <a href="07-proxies-realms-y-radsec.html">Proxies, realms y RadSec</a>.</p><p><b>Los contadores</b> dicen cuánto. Cada intermedio y el Stop llevan los totales acumulados desde el Start, nunca la diferencia con el aviso anterior:</p><div class="tbl"><table><thead><tr><th>Atributo</th><th>Número</th><th>Qué cuenta</th></tr></thead><tbody><tr><td><code>Acct-Session-Time</code></td><td>46</td><td>Segundos desde que empezó la sesión</td></tr><tr><td><code>Acct-Input-Octets</code></td><td>42</td><td>Bytes que <b>entraron al NAS desde el usuario</b>: lo que el usuario subió</td></tr><tr><td><code>Acct-Output-Octets</code></td><td>43</td><td>Bytes que <b>salieron del NAS hacia el usuario</b>: lo que el usuario bajó</td></tr><tr><td><code>Acct-Input-Packets</code> y <code>Acct-Output-Packets</code></td><td>47 y 48</td><td>Lo mismo, en paquetes</td></tr><tr><td><code>Acct-Input-Gigawords</code> y <code>Acct-Output-Gigawords</code></td><td>52 y 53</td><td>Cuántas veces dio la vuelta el contador de bytes</td></tr><tr><td><code>Acct-Terminate-Cause</code></td><td>49</td><td>Solo en el Stop: por qué terminó</td></tr></tbody></table></div><p>Dos trampas clásicas viven en esa tabla. La primera es la <b>dirección</b>: «entrada» y «salida» se miran desde el NAS, no desde el usuario. Una descarga grande de la laptop de Graciela sube <code>Acct-Output-Octets</code>. Quien arma un reporte de «consumo de bajada» con <code>Input</code> lo arma al revés.</p><p>La segunda son los <b>gigawords</b>. Los contadores de bytes son números de 32 bits: llegan hasta 4.294.967.295 y vuelven a cero, como el cuentakilómetros de un auto viejo. Cuatro gibibytes (cerca de 4,3 GB) es poco para una jornada de videollamadas o una actualización del sistema. La <a href="https://www.rfc-editor.org/rfc/rfc2869" target="_blank" rel="noopener">RFC 2869</a> agregó los gigawords, que cuentan las vueltas. El total real es <code>Gigawords × 4.294.967.296 + Octets</code>. Una laptop que bajó 10 GB en el día manda <code>Acct-Output-Gigawords = 2</code> y <code>Acct-Output-Octets = 1.410.065.408</code>; si el procesador ignora el primero, registra 1,4 GB.</p><p>Y el motivo del fin. <code>Acct-Terminate-Cause</code> tiene 18 valores en la <a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a>; en la sede aparecen sobre todo estos:</p><div class="tbl"><table><thead><tr><th>Valor</th><th>Nombre</th><th>Qué pasó en la sede</th></tr></thead><tbody><tr><td>1</td><td><code>User-Request</code></td><td>La laptop cerró la sesión: se apagó, se suspendió o se desconectó del Wi-Fi</td></tr><tr><td>2</td><td><code>Lost-Carrier</code></td><td>Se perdió el enlace: el cable se desenchufó o la señal de radio desapareció</td></tr><tr><td>4</td><td><code>Idle-Timeout</code></td><td>Pasó el tiempo de inactividad que fijó el servidor</td></tr><tr><td>5</td><td><code>Session-Timeout</code></td><td>Se cumplió la duración máxima que fijó el servidor</td></tr><tr><td>6</td><td><code>Admin-Reset</code></td><td>La cerró un administrador a propósito, por ejemplo con un Disconnect</td></tr><tr><td>11</td><td><code>NAS-Reboot</code></td><td>El NAS se reinició</td></tr></tbody></table></div><p>Dos atributos más importan cuando algo falla. <b><code>Event-Timestamp</code></b> (número 55, <a href="https://www.rfc-editor.org/rfc/rfc2869" target="_blank" rel="noopener">RFC 2869</a>) es la hora del evento puesta por el propio NAS, en segundos desde 1970: mejor que la hora de llegada, siempre que el NAS tenga la hora bien puesta. <b><code>Acct-Delay-Time</code></b> (número 41) son los segundos que el NAS lleva intentando entregar ese registro; como cambia en cada intento, cada reintento sale con un identificador de paquete nuevo, y el servidor no puede usar ese identificador para reconocer duplicados.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lee los valores de la contabilidad en un diccionario público</h3></div><p>FreeRADIUS, un servidor RADIUS de código abierto, publica en GitHub sus <b>diccionarios</b> (<i>dictionaries</i>), los archivos que traducen números a nombres. Vas a leer en tu pantalla el de la <a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a> y buscar los tipos de registro y los motivos de fin. Solo se lee un archivo público.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc2866 | Select-String "Acct-Status-Type"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc2866 | Select-String "Acct-Terminate-Cause"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc2866 | grep "Acct-Status-Type"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc2866 | grep "Acct-Terminate-Cause"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera salida, busca los valores 1, 2, 3, 7 y 8, y el que aparece marcado como duplicado.</span></li><li><span>En la segunda, cuenta los motivos de fin y ubica los seis de la tabla anterior.</span></li></ol><p><b>Qué observar:</b> <code>Acct-Status-Type</code> es el atributo 40 y tiene <code>Start</code> (1), <code>Stop</code> (2), <code>Interim-Update</code> (3), <code>Accounting-On</code> (7) y <code>Accounting-Off</code> (8); el 3 aparece dos veces, con el nombre viejo <code>Alive</code> marcado como duplicado, y un procesador tiene que aceptar los dos nombres. También hay un <code>Failed</code> (15) que casi ningún equipo manda. <code>Acct-Terminate-Cause</code> tiene 18 valores, del <code>User-Request</code> (1) al <code>Host-Request</code> (18): con ellos se responde, sin adivinar, por qué terminó cada sesión.</p></div></section>
+<section><h2>Accounting-On y Accounting-Off: el equipo que se reinicia</h2><div class="prose"><p>El libro del torniquete tiene un punto débil: depende de que el NAS mande el Stop. Si <code>AP-SEDE-07</code> se reinicia de golpe por un corte de energía, sus quince sesiones abiertas mueren sin despedirse. En la base de <code>aaa-1</code> quedan quince filas <b>huérfanas</b> (<i>orphan sessions</i>): sesiones que figuran abiertas y ya no existen.</p><p>Para eso están los otros dos valores de <code>Acct-Status-Type</code>, que no hablan de una sesión sino del NAS entero:</p><ul><li><b><code>Accounting-On</code></b> (7): «acabo de arrancar». Lo manda el NAS al encenderse, antes de abrir ninguna sesión. Para el servidor quiere decir: todo lo que tenías abierto de mí ya no existe; ciérralo.</li><li><b><code>Accounting-Off</code></b> (8): «me voy a apagar». Lo manda el NAS en un apagado ordenado, por ejemplo antes de actualizar su software. Quiere decir lo mismo, dicho antes.</li></ul><p>El servidor responde a un Accounting-On cerrando todas las sesiones de ese NAS con el motivo <code>NAS-Reboot</code> y, como hora de fin, la del último aviso que recibió de cada una: es lo más cerca de la verdad que puede saber. Con un intervalo de diez minutos, el error es de diez minutos como mucho.</p><p>¿Y si el NAS no manda Accounting-On? Pasa más de lo que debería: equipos viejos, la opción apagada de fábrica o un Accounting-On que se perdió. Entonces el servidor necesita su propia regla: si una sesión pasa dos o tres intervalos sin avisos, se marca como dudosa y después se cierra por su cuenta. Un Start nuevo de la misma laptop (el mismo <code>Calling-Station-Id</code>, la dirección física del equipo) en otro punto de acceso también delata a la sesión vieja.</p><p>Un caso propio del Wi-Fi: el <b>roaming</b> (itinerancia), cuando la laptop pasa de un punto de acceso a otro. Si cada punto de acceso es su propio NAS, el viejo manda un Stop y el nuevo un Start, y una tarde de trabajo queda en cinco sesiones. Algunos equipos las unen con <b><code>Acct-Multi-Session-Id</code></b> (número 50); otros usan un controlador central que es el único NAS.</p></div><figure class="fig fig-comparacion" id="06-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 460" style="min-width:760px" role="img" aria-label="Comparación del mismo reinicio de AP-SEDE-07 con y sin Accounting-On. Tres sesiones abiertas, de Graciela, Irene y Rodrigo, y un corte de energía a las 11:00. A la izquierda, el punto de acceso vuelve a las 11:03 y manda Accounting-On: aaa-1 cierra las tres sesiones viejas con NAS-Reboot y la hora del último aviso, y las sesiones nuevas empiezan limpias. A la derecha, vuelve sin avisar: las tres filas viejas siguen abiertas, cada persona figura dos veces y las viejas se cierran recién a las 11:30 por falta de avisos. Abajo, lo que ve quien consulta la base a las 11:10.">
+  <defs>
+    <marker id="a6f2-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  
+  <rect x="20" y="14" width="450" height="436" rx="12" class="caja"/>
+  <text x="40" y="44" class="t t-b">Con Accounting-On</text>
+  <text x="40" y="64" class="t t-s t-m">el punto de acceso avisa «acabo de arrancar»</text>
+  
+  <g class="t t-xs t-m">
+    <text x="120" y="96" text-anchor="middle">10:30</text><text x="245" y="96" text-anchor="middle">11:00</text><text x="290" y="96" text-anchor="middle">11:10</text><text x="412" y="96" text-anchor="middle">11:40</text>
+  </g>
+  <line x1="245" y1="102" x2="245" y2="290" class="ln s-red" style="stroke-width:2;stroke-dasharray:4 4"/>
+  <text x="250" y="300" class="t t-xs k-red">corte</text>
+  <g class="t t-s">
+    <text x="40" y="132">Graciela</text><text x="40" y="186">Irene</text><text x="40" y="240">Rodrigo</text>
+  </g>
+  <g>
+    <rect x="120" y="118" width="122" height="20" rx="4" class="c-apl"/>
+    <rect x="260" y="118" width="180" height="20" rx="4" class="c-tra"/>
+    <rect x="130" y="172" width="112" height="20" rx="4" class="c-apl"/>
+    <rect x="262" y="172" width="178" height="20" rx="4" class="c-tra"/>
+    <rect x="110" y="226" width="132" height="20" rx="4" class="c-apl"/>
+    <rect x="264" y="226" width="176" height="20" rx="4" class="c-tra"/>
+  </g>
+  <line x1="257" y1="104" x2="257" y2="262" class="ln s-apl" style="stroke-width:2.4"/>
+  <text x="300" y="160" class="t t-xs k-apl">Accounting-On 11:03</text>
+  <rect x="300" y="282" width="12" height="10" class="c-apl"/><text x="316" y="291" class="t t-xs">vieja</text><rect x="360" y="282" width="12" height="10" class="c-tra"/><text x="376" y="291" class="t t-xs">nueva</text>
+  <text x="40" y="330" class="t t-s">aaa-1 cierra las 3 viejas al instante:</text>
+  <text x="40" y="350" class="t t-s t-mono">Terminate-Cause = NAS-Reboot</text>
+  <text x="40" y="370" class="t t-s">fin = hora del último aviso de cada una</text>
+  <rect x="40" y="388" width="410" height="48" rx="8" class="d-sis"/>
+  <text x="54" y="408" class="t t-s t-b">A las 11:10, la base dice:</text>
+  <text x="54" y="426" class="t t-s">3 sesiones abiertas, una por persona</text>
+
+  
+  <rect x="490" y="14" width="450" height="436" rx="12" class="caja"/>
+  <text x="510" y="44" class="t t-b">Sin Accounting-On</text>
+  <text x="510" y="64" class="t t-s t-m">el punto de acceso vuelve en silencio</text>
+  <g class="t t-xs t-m">
+    <text x="590" y="96" text-anchor="middle">10:30</text><text x="715" y="96" text-anchor="middle">11:00</text><text x="760" y="96" text-anchor="middle">11:10</text><text x="882" y="96" text-anchor="middle">11:40</text>
+  </g>
+  <line x1="715" y1="102" x2="715" y2="290" class="ln s-red" style="stroke-width:2;stroke-dasharray:4 4"/>
+  <text x="710" y="300" text-anchor="end" class="t t-xs k-red">corte</text>
+  <g class="t t-s">
+    <text x="510" y="132">Graciela</text><text x="510" y="186">Irene</text><text x="510" y="240">Rodrigo</text>
+  </g>
+  <g>
+    <rect x="590" y="110" width="122" height="16" rx="4" class="c-apl"/>
+    <rect x="712" y="110" width="128" height="16" rx="4" class="c-apl" style="stroke-dasharray:4 3;opacity:.45"/>
+    <rect x="730" y="130" width="180" height="16" rx="4" class="c-tra"/>
+    <rect x="600" y="164" width="112" height="16" rx="4" class="c-apl"/>
+    <rect x="712" y="164" width="128" height="16" rx="4" class="c-apl" style="stroke-dasharray:4 3;opacity:.45"/>
+    <rect x="732" y="184" width="178" height="16" rx="4" class="c-tra"/>
+    <rect x="580" y="218" width="132" height="16" rx="4" class="c-apl"/>
+    <rect x="712" y="218" width="128" height="16" rx="4" class="c-apl" style="stroke-dasharray:4 3;opacity:.45"/>
+    <rect x="734" y="238" width="176" height="16" rx="4" class="c-tra"/>
+  </g>
+  <line x1="840" y1="104" x2="840" y2="262" class="ln" style="stroke-width:2"/>
+  <text x="724" y="300" class="t t-xs t-m">11:30 · la regla del servidor las cierra</text>
+  <text x="510" y="330" class="t t-s">Las filas viejas siguen «abiertas» (punteadas)</text>
+  <text x="510" y="350" class="t t-s">y cada persona tiene además una nueva.</text>
+  <text x="510" y="370" class="t t-s">Un CoA a la sesión vieja vuelve con 503.</text>
+  <rect x="510" y="388" width="410" height="48" rx="8" class="d-sis"/>
+  <text x="524" y="408" class="t t-s t-b">A las 11:10, la base dice:</text>
+  <text x="524" y="426" class="t t-s">6 sesiones abiertas: cada persona, dos veces</text>
+</svg></div><figcaption><b>El mismo reinicio, con y sin Accounting-On.</b> Dos columnas con la misma línea de tiempo: tres sesiones abiertas en <code>AP-SEDE-07</code> (Graciela, Irene y Rodrigo) y un corte de energía a las 11:00. A la izquierda, el punto de acceso vuelve a las 11:03 y manda un Accounting-On: <code>aaa-1</code> cierra las tres sesiones al instante, con <code>NAS-Reboot</code> y la hora de su último aviso. A la derecha, el punto de acceso vuelve sin avisar: las tres filas siguen «abiertas» en la base, las laptops abren sesiones nuevas y durante media hora cada persona figura dos veces, hasta que la regla del servidor cierra las viejas por falta de avisos. Debajo, lo que ve quien consulta la base a las 11:10 en cada caso.</figcaption></figure><div class="prose"><p>Pruébalo: conecta a tres personas, déjalas trabajar, desconecta a una y después corta la energía del punto de acceso.</p></div><div class="lab" id="06-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Línea de tiempo de una sesión</h3></div><p class="hint">Conecta al Wi-Fi a tres empleados de la sede, avanza el reloj y mira cada registro de contabilidad con sus contadores. Desconecta a uno eligiendo el motivo. Después reinicia <code>AP-SEDE-07</code>, con y sin Accounting-On, y mira en la tabla de <code>aaa-1</code> qué sesiones quedan abiertas sin existir.</p><style>
+[id="06-lab-1"] .a6a-gente{display:grid;gap:8px;margin:8px 0}
+[id="06-lab-1"] .a6a-fila{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+[id="06-lab-1"] .a6a-fila b{min-width:76px;display:inline-block}
+[id="06-lab-1"] .a6a-est{font:600 .78rem var(--f-mono);color:var(--muted)}
+[id="06-lab-1"] .a6a-est.on{color:var(--good)}
+[id="06-lab-1"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="06-lab-1"] svg .a6a-t{fill:var(--ink);font-size:13px}
+[id="06-lab-1"] svg .a6a-m{fill:var(--muted);font-size:11px}
+[id="06-lab-1"] svg .a6a-viva{fill:var(--c-apl-s);stroke:var(--c-apl);stroke-width:1.5}
+[id="06-lab-1"] svg .a6a-huer{fill:var(--warm-soft);stroke:var(--warm);stroke-width:1.5;stroke-dasharray:4 3}
+[id="06-lab-1"] svg .a6a-cerr{fill:var(--paper);stroke:var(--line);stroke-width:1.2}
+[id="06-lab-1"] svg .a6a-ahora{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:3 3}
+[id="06-lab-1"] svg .a6a-mk{font:700 10px var(--f-mono);fill:var(--ink)}
+[id="06-lab-1"] svg .a6a-red{stroke:var(--warm);stroke-width:2}
+[id="06-lab-1"] .a6a-tabla{overflow-x:auto}
+[id="06-lab-1"] .a6a-tabla table{border-collapse:collapse;width:100%;font:500 .78rem var(--f-mono)}
+[id="06-lab-1"] .a6a-tabla th,[id="06-lab-1"] .a6a-tabla td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;white-space:nowrap}
+[id="06-lab-1"] .a6a-tabla .hu{color:var(--warm);font-weight:700}
+[id="06-lab-1"] .a6a-tabla .vi{color:var(--good);font-weight:700}
+[id="06-lab-1"] .a6a-reg{margin:0;max-height:220px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--paper);border:1px solid var(--line);font:500 .74rem/1.45 var(--f-mono);white-space:pre;color:var(--ink)}
+</style>
+<div class="opciones">
+  <label>Intervalo de avisos intermedios
+    <select id="a6a-int">
+      <option value="5">5 minutos</option>
+      <option value="10" selected>10 minutos (el de la sede)</option>
+      <option value="15">15 minutos</option>
+    </select></label>
+  <label>Motivo de la próxima desconexión
+    <select id="a6a-mot">
+      <option value="1">User-Request (1): cierra la laptop</option>
+      <option value="2">Lost-Carrier (2): se aleja y pierde la señal</option>
+      <option value="4">Idle-Timeout (4): sin tráfico mucho rato</option>
+      <option value="5">Session-Timeout (5): se cumplió el tiempo máximo</option>
+    </select></label>
+</div>
+<div class="a6a-gente" id="a6a-gente"></div>
+<div class="btns">
+  <button type="button" id="a6a-av" class="primary">Avanzar 5 minutos ▶</button>
+  <button type="button" id="a6a-reb">Cortar la energía de AP-SEDE-07</button>
+  <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="a6a-on" checked> el punto de acceso manda Accounting-On al volver</label>
+  <button type="button" id="a6a-rst">Volver a empezar</button>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a6a-svg" viewBox="0 0 620 220" role="img" aria-label="Línea de tiempo de las sesiones de los tres empleados, como las ve aaa-1"></svg></div>
+<div class="readout texto" id="a6a-out" aria-live="polite"></div>
+<div class="a6a-tabla"><table aria-label="Tabla de sesiones de aaa-1"><thead><tr><th>Persona</th><th>Acct-Session-Id</th><th>Estado en aaa-1</th><th>Tiempo</th><th>Bajada</th><th>Fin</th></tr></thead><tbody id="a6a-tb"></tbody></table></div>
+<pre class="a6a-reg" id="a6a-reg" tabindex="0" aria-label="Últimos registros de contabilidad recibidos por aaa-1"></pre></div></section>
+<section><h2>Para qué sirve la contabilidad fuera de la banda ancha</h2><div class="prose"><p>En un operador, la contabilidad suena a facturación, y en la banda ancha de Fibra Ejemplo se usa así (capítulo <a href="https://aaramirez.github.io/bng/05-radius.html" target="_blank" rel="noopener">RADIUS</a> del curso «BNG»). En la sede nadie paga por el Wi-Fi, y aun así la contabilidad es de lo más valioso que guarda <code>aaa-1</code>. Tiene tres usos.</p><p><b>La auditoría del Wi-Fi y de los puertos.</b> Cada registro dice quién (<code>User-Name</code>), con qué equipo (<code>Calling-Station-Id</code>, la dirección <b>MAC</b>, <i>Media Access Control</i>, el identificador físico de la tarjeta de red), por dónde (<code>NAS-Identifier</code>, y en el Wi-Fi <code>Called-Station-Id</code>, que lleva la dirección del punto de acceso y el nombre de la red) y cuánto tiempo. Con eso Graciela, la administradora del directorio y del Wi-Fi de la sede, responde preguntas como «¿qué equipos usa esta cuenta?».</p><p><b>El consumo de la VPN.</b> Los técnicos de campo, como Jorge, Marta y Raúl, entran desde la calle por la <b>VPN</b> (<i>Virtual Private Network</i>, red privada virtual) de <code>VPN-1</code>. Su contabilidad dice cuándo abrió cada uno, cuánto duró, cuánto tráfico movió y qué dirección interna recibió (<code>Framed-IP-Address</code>). Sirve para dimensionar los concentradores y para detectar una cuenta usada desde dos lugares a la vez.</p><p><b>La evidencia ante incidentes.</b> Esta es la pregunta de Irene del martes: «¿quién tenía la dirección <code>10.110.3.57</code> a las 10:05?». La contabilidad la responde si se junta con otras fuentes: el registro del servidor de direcciones (<b>DHCP</b>, <i>Dynamic Host Configuration Protocol</i>, protocolo de configuración dinámica de equipos), que dice qué MAC tuvo esa dirección, y la contabilidad, que dice qué cuenta abrió sesión con esa MAC, en qué puerto y entre qué horas. Todos los registros terminan en un <b>SIEM</b> (<i>Security Information and Event Management</i>, gestión de información y eventos de seguridad), que junta los registros de toda la empresa para correlacionarlos.</p><p>Dos advertencias para que la evidencia valga. <b>La hora tiene que estar bien</b> en todos los equipos, sincronizada por <b>NTP</b> (<i>Network Time Protocol</i>, protocolo de hora de red): un punto de acceso con tres minutos de atraso convierte una correlación en una discusión. Y <b>la contabilidad solo cuenta lo que entró</b>: un intento rechazado no deja Start. Los rechazos quedan en el registro de autenticación del servidor, que es otra fuente y se guarda aparte (el capítulo <a href="16-operar-escalar-y-proteger.html">Operar, escalar y proteger</a> los junta).</p></div><figure class="fig fig-arquitectura" id="06-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 440" style="min-width:760px" role="img" aria-label="De la postal al uso. A la izquierda, en la franja de la red de la sede, tres NAS mandan contabilidad: AP-SEDE-07, SW-SEDE-3 y VPN-1. En el centro, en la franja de sistemas, aaa-1 y aaa-2 la reciben por el puerto 1813 y la escriben en un almacén de sesiones. A la derecha, quién la usa: Graciela para la auditoría del Wi-Fi y de los puertos, el equipo de redes para el consumo y la capacidad de la VPN, e Irene, que cruza las sesiones con los registros de DHCP en el SIEM. Abajo, dos condiciones: la hora sincronizada por NTP y un plazo de guarda fijado.">
+  <defs>
+    <marker id="a6f3-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a6f3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <rect x="10" y="10" width="250" height="340" rx="12" class="d-oper"/>
+  <text x="26" y="34" class="t t-xs t-b k-oper">RED DE LA SEDE · LOS NAS</text>
+  <rect x="270" y="10" width="680" height="340" rx="12" class="d-sis"/>
+  <text x="286" y="34" class="t t-xs t-b k-sis">SISTEMAS</text>
+
+  <g>
+    <rect x="30" y="60" width="210" height="62" rx="9" class="caja"/>
+    <text x="46" y="86" class="t t-b">AP-SEDE-07</text><text x="46" y="106" class="t t-s t-m">Wi-Fi · quién, con qué MAC</text>
+    <rect x="30" y="148" width="210" height="62" rx="9" class="caja"/>
+    <text x="46" y="174" class="t t-b">SW-SEDE-3</text><text x="46" y="194" class="t t-s t-m">puerto 14 · qué equipo</text>
+    <rect x="30" y="236" width="210" height="62" rx="9" class="caja"/>
+    <text x="46" y="262" class="t t-b">VPN-1</text><text x="46" y="282" class="t t-s t-m">técnicos · IP interna, horas</text>
+  </g>
+  <g class="ln s-apl" style="stroke-width:2.2">
+    <path d="M240 91 L318 160" marker-end="url(#a6f3-apl)"/>
+    <path d="M240 179 L318 179" marker-end="url(#a6f3-apl)"/>
+    <path d="M240 267 L318 198" marker-end="url(#a6f3-apl)"/>
+  </g>
+  <text x="248" y="171" class="t t-xs k-apl">UDP 1813</text>
+
+  <rect x="320" y="130" width="150" height="98" rx="10" class="c-apl"/>
+  <text x="395" y="164" text-anchor="middle" class="t t-b">aaa-1 · aaa-2</text>
+  <text x="395" y="184" text-anchor="middle" class="t t-s">reciben, escriben</text>
+  <text x="395" y="202" text-anchor="middle" class="t t-s">y recién contestan</text>
+  <path d="M470 179 L528 179" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a6f3-apl)"/>
+  <rect x="530" y="140" width="140" height="78" rx="10" class="caja"/>
+  <text x="600" y="172" text-anchor="middle" class="t t-b">Almacén</text>
+  <text x="600" y="192" text-anchor="middle" class="t t-s t-m">de sesiones</text>
+
+  <g class="ln" style="stroke-width:1.8">
+    <path d="M670 160 L718 88" marker-end="url(#a6f3-g)"/>
+    <path d="M670 179 L718 179" marker-end="url(#a6f3-g)"/>
+    <path d="M670 198 L718 270" marker-end="url(#a6f3-g)"/>
+  </g>
+  <rect x="720" y="52" width="216" height="72" rx="9" class="caja"/>
+  <text x="734" y="76" class="t t-b">Graciela</text>
+  <text x="734" y="94" class="t t-s">auditoría del Wi-Fi</text>
+  <text x="734" y="110" class="t t-s">y de los puertos</text>
+  <rect x="720" y="143" width="216" height="72" rx="9" class="caja"/>
+  <text x="734" y="167" class="t t-b">Equipo de redes</text>
+  <text x="734" y="185" class="t t-s">consumo y capacidad</text>
+  <text x="734" y="201" class="t t-s">de la VPN</text>
+  <rect x="720" y="234" width="216" height="98" rx="9" class="caja"/>
+  <text x="734" y="258" class="t t-b">Irene · SIEM</text>
+  <text x="734" y="276" class="t t-s">sesiones + registros DHCP:</text>
+  <text x="734" y="294" class="t t-s">«¿quién tenía 10.110.3.57</text>
+  <text x="734" y="312" class="t t-s">a las 10:05?»</text>
+
+  <rect x="10" y="366" width="940" height="62" rx="10" class="caja" style="stroke-dasharray:5 4"/>
+  <text x="30" y="392" class="t t-s t-b">Vale para todo:</text>
+  <text x="150" y="392" class="t t-s">la hora de cada equipo, sincronizada por NTP (si no, las horas no se pueden cruzar)</text>
+  <text x="150" y="414" class="t t-s">y un plazo de guarda fijado por la política: son datos personales</text>
+</svg></div><figcaption><b>De la postal al uso.</b> A la izquierda, en la franja de la red de la sede, los NAS que mandan contabilidad: <code>AP-SEDE-07</code>, <code>SW-SEDE-3</code> y <code>VPN-1</code>. En el centro, en la franja de sistemas, <code>aaa-1</code> y <code>aaa-2</code> reciben por el puerto 1813 y escriben en un almacén de sesiones. A la derecha, quién lee ese almacén y para qué: Graciela, para la auditoría del Wi-Fi y de los puertos; el equipo de redes, para el consumo y la capacidad de la VPN; Irene, que cruza las sesiones con los registros de DHCP en el SIEM para responder «quién tenía esta dirección a esta hora». Abajo, dos condiciones que valen para todo: la hora sincronizada por NTP y un plazo de guarda fijado de antemano.</figcaption></figure><div class="prose"><p>Guardar quién estuvo dónde es guardar <b>datos personales</b>: cuánto tiempo y quién los consulta lo decide la política de la empresa con su área legal. El curso <a href="https://aaramirez.github.io/proteccion-de-datos/temario.html" target="_blank" rel="noopener">Protección de datos</a> trata esas reglas en general.</p></div></section>
+<section><h2>Al revés: CoA-Request y Disconnect-Request</h2><div class="prose"><p>Volvamos a la laptop infectada. Irene ya sabe por la contabilidad que está en el puerto 14 de <code>SW-SEDE-3</code>, con la cuenta de un analista de finanzas, desde las 8:51. Ahora tiene que actuar, y RADIUS clásico no tiene cómo: el servidor solo habla cuando le preguntan, y el switch no va a preguntar nada hasta que la laptop se desconecte.</p><p>Lo resolvió la <b><a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a></b>, de 2008, que reemplazó a la <a href="https://www.rfc-editor.org/rfc/rfc3576" target="_blank" rel="noopener">RFC 3576</a> de 2003: <b>autorización dinámica</b> (<i>dynamic authorization</i>). Con ella, la conversación se invierte. El sistema que decide le habla al NAS sin que el NAS haya preguntado, y el NAS escucha. Para no confundir los papeles, la norma les pone nombres nuevos:</p><ul><li>El <b>DAC</b> (<i>Dynamic Authorization Client</i>, cliente de autorización dinámica) es el que manda la orden. En la sede, <code>aaa-1</code> o <code>aaa-2</code>, o una plataforma de control de acceso que habla con ellos.</li><li>El <b>DAS</b> (<i>Dynamic Authorization Server</i>, servidor de autorización dinámica) es el NAS que la recibe: el switch, el punto de acceso o el concentrador de la VPN. Escucha en el puerto <b>3799</b> de UDP, que la <b>IANA</b> (<i>Internet Assigned Numbers Authority</i>, autoridad de números asignados de Internet) registró como <code>radius-dynauth</code>. Algunos fabricantes usan por omisión otro puerto, como el 1700, y hay que configurarlo igual en los dos lados.</li></ul><p>Hay dos órdenes, cada una con su par de respuestas:</p><div class="tbl"><table><thead><tr><th>Código</th><th>Mensaje</th><th>Qué dice</th></tr></thead><tbody><tr><td>43</td><td><b>CoA-Request</b> (<i>Change of Authorization</i>, cambio de autorización)</td><td>«A esta sesión, cámbiale esto»</td></tr><tr><td>44</td><td>CoA-ACK (confirmación)</td><td>«Hecho»</td></tr><tr><td>45</td><td>CoA-NAK (rechazo)</td><td>«No pude», con un <code>Error-Cause</code></td></tr><tr><td>40</td><td><b>Disconnect-Request</b> (pedido de desconexión)</td><td>«Cierra esta sesión»</td></tr><tr><td>41</td><td>Disconnect-ACK</td><td>«Cerrada»</td></tr><tr><td>42</td><td>Disconnect-NAK</td><td>«No pude cerrarla», con un <code>Error-Cause</code></td></tr></tbody></table></div><p>Un CoA-Request lleva dos clases de atributos. Unos <b>identifican</b> la sesión: <code>Acct-Session-Id</code> (el más seguro, porque es único en ese NAS), <code>Calling-Station-Id</code> (la MAC), <code>NAS-Port-Id</code>, <code>User-Name</code> o <code>Framed-IP-Address</code>. Los otros dicen <b>qué cambiar</b>, y son los mismos que vendrían en un Access-Accept: un filtro (<code>Filter-Id</code>), un tiempo (<code>Session-Timeout</code>) o un atributo del fabricante. La norma pone dos reglas duras: el cambio es <b>todo o nada</b> (si el NAS no puede hacer una parte, no hace ninguna y contesta NAK) y un atributo que el NAS no entiende no se ignora, produce un NAK.</p><p>La seguridad del mensaje es la misma de RADIUS: el autenticador de 16 bytes se calcula con el <b>secreto compartido</b> (<i>shared secret</i>) de ese par y MD5, como en un Accounting-Request (el capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a> lo abre por dentro). Un CoA firmado con otro secreto se descarta en silencio. Y como un CoA grabado y repetido más tarde podría volver a cortar a alguien, la RFC recomienda agregar <b><code>Event-Timestamp</code></b> y que el NAS descarte los pedidos fuera de una ventana de tiempo, que la norma sugiere de 300 segundos. Otra razón para tener la hora sincronizada en toda la red.</p></div><figure class="fig fig-flujo" id="06-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 680" style="min-width:760px" role="img" aria-label="Flujo de tres órdenes a una sesión abierta entre aaa-1, que hace de cliente de autorización dinámica, el switch SW-SEDE-3, que escucha en el puerto 3799, y la laptop del puerto 14. Primero, un CoA-Request con Acct-Session-Id y Filter-Id cuarentena, que el switch aplica sin tocar la laptop y confirma con CoA-ACK. Segundo, un CoA-Request con Service-Type Authorize-Only y State: el switch responde CoA-NAK con Error-Cause 507, manda un Access-Request y recibe un Access-Accept con la VLAN 999. Tercero, un Disconnect-Request: el switch cierra la sesión, responde Disconnect-ACK y manda el Stop de contabilidad con Admin-Reset. A la derecha, lo que nota la laptop en cada caso.">
+  <defs>
+    <marker id="a6f4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a6f4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+    <marker id="a6f4-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+  </defs>
+  <rect x="40" y="14" width="200" height="56" rx="10" class="c-apl"/>
+  <text x="56" y="38" class="t t-b">aaa-1</text><text x="56" y="56" class="t t-s">DAC · manda la orden</text>
+  <rect x="330" y="14" width="200" height="56" rx="10" class="caja"/>
+  <text x="346" y="38" class="t t-b">SW-SEDE-3</text><text x="346" y="56" class="t t-s t-m">DAS · escucha en 3799</text>
+  <rect x="580" y="14" width="160" height="56" rx="10" class="caja"/>
+  <text x="596" y="38" class="t t-b">Laptop</text><text x="596" y="56" class="t t-s t-m">puerto 14</text>
+  <line x1="140" y1="70" x2="140" y2="650" class="vida"/>
+  <line x1="430" y1="70" x2="430" y2="650" class="vida"/>
+  <line x1="660" y1="70" x2="660" y2="650" class="vida"/>
+
+  
+  <text x="20" y="100" class="t t-xs t-b t-m">A · FILTRO EN CALIENTE</text>
+  <line x1="140" y1="132" x2="428" y2="132" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a6f4-apl)"/>
+  <text x="150" y="124" class="t t-s">① <tspan class="t-b">CoA-Request</tspan> (43)</text>
+  <text x="150" y="150" class="t t-s t-mono t-m">Acct-Session-Id · Filter-Id=cuarentena</text>
+  <text x="440" y="172" class="t t-s t-m">aplica el filtro; la laptop no se entera</text>
+  <line x1="430" y1="196" x2="142" y2="196" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a6f4-apl)"/>
+  <text x="200" y="216" class="t t-s">② <tspan class="t-b">CoA-ACK</tspan> (44) · «hecho»</text>
+
+  
+  <text x="20" y="256" class="t t-xs t-b t-m">B · REAUTENTICAR</text>
+  <line x1="140" y1="286" x2="428" y2="286" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a6f4-apl)"/>
+  <text x="150" y="278" class="t t-s">③ <tspan class="t-b">CoA-Request</tspan></text>
+  <text x="150" y="304" class="t t-s t-mono t-m">Service-Type=Authorize-Only · State</text>
+  <line x1="430" y1="332" x2="142" y2="332" class="ln ln-d" style="stroke-width:2;stroke:var(--warm)" marker-end="url(#a6f4-w)"/>
+  <text x="160" y="352" class="t t-s">④ <tspan class="t-b">CoA-NAK</tspan> · Error-Cause=507 «voy a preguntar»</text>
+  <line x1="430" y1="384" x2="142" y2="384" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a6f4-apl)"/>
+  <text x="160" y="376" class="t t-s">⑤ Access-Request · Authorize-Only · State</text>
+  <line x1="140" y1="420" x2="428" y2="420" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a6f4-apl)"/>
+  <text x="150" y="412" class="t t-s">⑥ <tspan class="t-b">Access-Accept</tspan> · VLAN 999</text>
+  <line x1="430" y1="444" x2="658" y2="444" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a6f4-enl)"/>
+  <text x="440" y="464" class="t t-s">corta el enlace 2 s · pide otra IP</text>
+
+  
+  <text x="20" y="504" class="t t-xs t-b t-m">C · DESCONECTAR</text>
+  <line x1="140" y1="534" x2="428" y2="534" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a6f4-apl)"/>
+  <text x="150" y="526" class="t t-s">⑦ <tspan class="t-b">Disconnect-Request</tspan> (40)</text>
+  <line x1="430" y1="556" x2="658" y2="556" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a6f4-enl)"/>
+  <text x="440" y="550" class="t t-s">cierra la sesión</text>
+  <line x1="430" y1="590" x2="142" y2="590" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a6f4-apl)"/>
+  <text x="180" y="610" class="t t-s">⑧ <tspan class="t-b">Disconnect-ACK</tspan> (41)</text>
+  <line x1="430" y1="630" x2="142" y2="630" class="ln s-apl" style="stroke-width:2" marker-end="url(#a6f4-apl)"/>
+  <text x="180" y="648" class="t t-s">⑨ Stop · 1813 · Terminate-Cause=Admin-Reset</text>
+
+  <g class="t t-xs t-b">
+    <path d="M770 110v110" class="ln s-apl" style="stroke-width:3"/><text x="782" y="150" class="k-apl">LA LAPTOP NOTA</text><text x="782" y="166" class="t-m">nada: misma IP y VLAN,</text><text x="782" y="180" class="t-m">solo llega al antivirus</text>
+    <path d="M770 266v206" class="ln s-apl" style="stroke-width:3"/><text x="782" y="350" class="k-apl">LA LAPTOP NOTA</text><text x="782" y="366" class="t-m">un corte de segundos</text><text x="782" y="380" class="t-m">y una dirección nueva</text><text x="782" y="394" class="t-m">en la VLAN 999</text>
+    <path d="M770 514v140" class="ln s-apl" style="stroke-width:3"/><text x="782" y="566" class="k-apl">LA LAPTOP NOTA</text><text x="782" y="582" class="t-m">un corte y una</text><text x="782" y="596" class="t-m">autenticación nueva:</text><text x="782" y="610" class="t-m">entra a lo que diga</text><text x="782" y="624" class="t-m">la política ahora</text>
+  </g>
+</svg></div><figcaption><b>Tres órdenes a una sesión abierta.</b> Tres participantes: <code>aaa-1</code> como cliente de autorización dinámica, <code>SW-SEDE-3</code> como servidor de autorización dinámica (puerto 3799) y la laptop del puerto 14; el tiempo corre hacia abajo. Arriba, un CoA directo: ① CoA-Request con <code>Acct-Session-Id</code> y <code>Filter-Id = "cuarentena"</code>; el switch aplica el filtro sin tocar la laptop y ② contesta CoA-ACK. En el medio, la reautenticación: ③ CoA-Request con <code>Service-Type = Authorize-Only</code> y <code>State</code>; ④ el switch contesta un CoA-NAK con <code>Error-Cause = 507</code> (no es un error: avisa que va a preguntar); ⑤ manda un Access-Request y ⑥ recibe un Access-Accept con la VLAN 999. Abajo, la desconexión: ⑦ Disconnect-Request; ⑧ el switch cierra la sesión y contesta Disconnect-ACK; ⑨ manda el Stop de contabilidad con <code>Acct-Terminate-Cause = Admin-Reset</code>. A la derecha, lo que nota la laptop en cada caso: nada, un corte de segundos, un corte y una autenticación nueva.</figcaption></figure><div class="prose"><p>¿Quién puede mandar un CoA? Muy pocos, porque es la orden más poderosa del sistema. En la sede, cada switch, punto de acceso y concentrador tiene una lista de clientes de autorización dinámica con solo dos direcciones, <code>10.10.40.11</code> y <code>10.10.40.12</code>, las de <code>aaa-1</code> y <code>aaa-2</code>, cada una con su secreto. Un CoA desde cualquier otra máquina se descarta aunque traiga un secreto válido.</p></div></section>
+<section><h2>Usos generales del CoA: reautenticar, cuarentena y despedidos</h2><div class="prose"><p>En la sede, el CoA aparece en tres situaciones. Todas tienen la misma forma: algo cambió <b>después</b> de que el usuario entró, y no se puede esperar a que se vaya.</p><p><b>Mover a cuarentena.</b> El caso de Irene. Hay tres maneras de hacerlo, y lo que vive el usuario es distinto en cada una:</p><ol class="steps"><li><span><b>Un filtro en caliente.</b> Un CoA con <code>Filter-Id = "cuarentena"</code>, el nombre de una lista de reglas que ya existe en el switch. La laptop sigue conectada, con la misma dirección y en la misma VLAN 110, pero solo puede llegar al servidor de actualizaciones del antivirus y a los servidores de nombres. Es lo más rápido y lo menos visible; exige que el switch sepa cambiar filtros en caliente.</span></li><li><span><b>Reautenticar el puerto.</b> Un CoA con <code>Service-Type = Authorize-Only</code> (solo autorizar) le pide al switch que vuelva a preguntar. El switch contesta un NAK con el código 507 (<i>Request Initiated</i>, pedido iniciado), que en este caso no es un error, y manda un Access-Request nuevo. Si en <code>aaa-1</code> la laptop ya figura en cuarentena, la respuesta trae la <b>VLAN</b> (<i>Virtual LAN</i>, red local virtual) 999, aislada del resto. Cambiar de VLAN obliga a la laptop a pedir otra dirección, y muchos switches cortan el enlace un par de segundos para forzarla.</span></li><li><span><b>Desconectar.</b> Un Disconnect-Request cierra la sesión. La laptop vuelve a autenticarse sola en segundos, y entra a donde diga la política en ese momento.</span></li></ol><p>En los tres casos hay una trampa de orden, la misma que el curso «BNG» cuenta para los planes de los clientes: <b>primero se cambia la política en el servidor y después se manda la orden.</b> Si Irene manda un Disconnect sin marcar antes la laptop en <code>aaa-1</code>, la laptop vuelve a autenticarse y entra otra vez a la VLAN 110 como si nada. La orden funcionó; el resultado, no.</p><p><b>Cerrar la sesión de un empleado que se fue.</b> Lunes, 9:00: recursos humanos avisa que un vendedor dejó la empresa esa mañana. Graciela deshabilita su cuenta en el directorio, pero el teléfono del vendedor sigue en el Wi-Fi de la sede y su laptop, en la VPN desde un café: las sesiones abiertas no preguntan de nuevo hasta que se cierran o vence su <code>Session-Timeout</code>, que puede ser de horas. La baja completa son dos pasos: deshabilitar la cuenta y mandar un Disconnect a cada sesión viva de esa persona, que se encuentran en la tabla que arma la contabilidad. Sin contabilidad, no se sabe a qué NAS mandarlos.</p><p><b>Reautenticar después de un cambio de política.</b> Graciela mueve a una persona del grupo de ventas al del NOC en el directorio. La VLAN nueva le llegaría recién en su próxima conexión; un CoA de solo autorizar se la da ahora, sin pedirle que se desconecte.</p><p>Las plataformas de <b>NAC</b> (<i>Network Access Control</i>, control de acceso a la red) automatizan esto: reciben la alarma, cambian la política y mandan el CoA. PacketFence, de código abierto, es un ejemplo del mercado; el capítulo <a href="10-ochocientos-dos-uno-x.html">802.1X</a> las ubica en la puerta del switch.</p><p>Prueba las tres maneras con la laptop de finanzas, y prueba también el error de orden.</p></div><div class="lab" id="06-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Cuarentena en caliente</h3></div><p class="hint">Un equipo de la sede aparece infectado. Elige si la política de <code>aaa-1</code> ya lo marca en cuarentena, qué sabe hacer el switch y qué orden mandas: un CoA con filtro, un CoA de reautenticación o un Disconnect. Mira los mensajes que viajan, lo que vive el usuario segundo a segundo y dónde termina la laptop.</p><style>
+[id="06-lab-2"] svg{min-width:500px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="06-lab-2"] svg .a6b-p{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="06-lab-2"] svg .a6b-p.srv{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="06-lab-2"] svg .a6b-pn{fill:var(--ink);font-size:13px;font-weight:700}
+[id="06-lab-2"] svg .a6b-vida{stroke:var(--line);stroke-width:1.5;stroke-dasharray:3 5}
+[id="06-lab-2"] svg .a6b-msg{font-size:12px;fill:var(--ink);paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
+[id="06-lab-2"] svg .a6b-l{stroke:var(--c-apl);stroke-width:2.4}
+[id="06-lab-2"] svg .a6b-l.nak{stroke:var(--warm)}
+[id="06-lab-2"] svg .a6b-l.enl{stroke:var(--c-enl);stroke-dasharray:5 4}
+[id="06-lab-2"] svg .a6b-ok{fill:var(--good)}
+[id="06-lab-2"] svg .a6b-off{fill:var(--warm)}
+[id="06-lab-2"] svg .a6b-cu{fill:var(--accent)}
+[id="06-lab-2"] svg .a6b-m{fill:var(--muted);font-size:11px}
+[id="06-lab-2"] svg .a6b-w{fill:var(--card);font:700 11px var(--f-display)}
+</style>
+<div class="opciones">
+  <label>Qué dice la política de aaa-1 sobre la laptop
+    <select id="a6b-pol">
+      <option value="cu">Ya la marca en cuarentena</option>
+      <option value="emp">Todavía dice «empleado»</option>
+    </select></label>
+  <label>Qué sabe hacer SW-SEDE-3
+    <select id="a6b-sw">
+      <option value="todo">Cambia filtros en caliente y admite Authorize-Only</option>
+      <option value="nofil">No cambia filtros en caliente</option>
+      <option value="noauth">No admite Authorize-Only</option>
+    </select></label>
+  <label>La sesión que apunta la orden
+    <select id="a6b-ses">
+      <option value="ok">Sigue abierta en SW-SEDE-3 (puerto 14)</option>
+      <option value="no">Ya se cerró: la tabla de sesiones está atrasada</option>
+    </select></label>
+</div>
+<div class="btns" role="group" aria-label="Orden que manda aaa-1">
+  <button type="button" data-o="fil" aria-pressed="false">CoA con filtro de cuarentena</button>
+  <button type="button" data-o="re" aria-pressed="false">CoA para reautenticar</button>
+  <button type="button" data-o="dis" aria-pressed="false">Disconnect-Request</button>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a6b-svg" viewBox="0 0 600 300" role="img" aria-label="Mensajes entre aaa-1, el switch SW-SEDE-3 y la laptop, y lo que vive la laptop en los primeros 30 segundos"></svg></div>
+<div class="readout texto" id="a6b-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Cuenta una sesión y córtala desde el servidor de ejemplo</h3></div><p>Vas a usar el proyecto de ejemplo del curso, <code>aaa-ejemplo</code> (se descarga de <a href="https://aaramirez.github.io/radius-y-aaa/aaa-ejemplo.zip" target="_blank" rel="noopener">aaa-ejemplo.zip</a>; instálalo como dice su <code>README.md</code>, con su entorno virtual). Usarás tres terminales, cada una con el entorno activado: en la primera corre <code>aaa-1</code>, el servidor RADIUS mínimo; en la segunda, un switch simulado (<code>SW-SEDE-1</code>) que conecta a Graciela, manda su contabilidad y escucha órdenes en el puerto 3799; en la tercera, el cliente de línea de comandos manda las órdenes. Todo corre en <code>127.0.0.1</code> y las claves y secretos son de laboratorio.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>cd aaa-ejemplo</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.\.venv\Scripts\Activate.ps1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.servidor --detalle</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.nas_simulado --nas SW-SEDE-1 --usuario graciela:graciela-lab-2026 --interim 5 --duracion 120</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient coa --nas SW-SEDE-1 --sesion SW1-000001 --filtro cuarentena</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient coa --nas SW-SEDE-1 --sesion SW1-000001 --vlan 4000</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient coa --nas SW-SEDE-1 --sesion SW1-999999 --filtro cuarentena</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient disconnect --nas SW-SEDE-1 --sesion SW1-000001</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.nas_simulado --nas SW-SEDE-1 --usuario graciela:graciela-lab-2026 --usuario andres:andres-lab-2026 --interim 5 --reiniciar-a 20</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>cd aaa-ejemplo</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.servidor --detalle</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.nas_simulado --nas SW-SEDE-1 --usuario graciela:graciela-lab-2026 --interim 5 --duracion 120</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient coa --nas SW-SEDE-1 --sesion SW1-000001 --filtro cuarentena</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient coa --nas SW-SEDE-1 --sesion SW1-000001 --vlan 4000</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient coa --nas SW-SEDE-1 --sesion SW1-999999 --filtro cuarentena</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient disconnect --nas SW-SEDE-1 --sesion SW1-000001</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.nas_simulado --nas SW-SEDE-1 --usuario graciela:graciela-lab-2026 --usuario andres:andres-lab-2026 --interim 5 --reiniciar-a 20</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Arranca el servidor en la primera terminal y el switch simulado en la segunda. En la primera verás el Access-Accept con <code>Acct-Interim-Interval</code> y <code>Class</code>, el Start de la sesión <code>SW1-000001</code> y un Interim-Update cada cinco segundos con sus contadores.</span></li><li><span>En la tercera, manda los tres CoA y después el Disconnect, uno por uno, y lee la respuesta de cada uno y lo que dice el switch en la segunda terminal.</span></li><li><span>Cuando el switch termine, córrelo otra vez con la última línea, que conecta a dos personas y corta su energía a los 20 segundos. Mira en la primera terminal qué llega en lugar de los Stop.</span></li><li><span>Al terminar, detén el servidor con Ctrl+C. La carpeta <code>cap06/</code> del proyecto tiene la solución de la práctica.</span></li></ol><p><b>Qué observar:</b> el primer CoA vuelve con un ACK y el switch dice que la sesión sigue abierta con el filtro <code>cuarentena</code>: el usuario no se desconecta. El segundo vuelve con un NAK <code>Invalid-Attribute-Value</code> (407), porque la VLAN 4000 no existe en ese switch, y el tercero con <code>Session-Context-Not-Found</code> (503), porque esa sesión no existe. El Disconnect vuelve con un ACK y en el servidor aparece el Stop con la causa 6, <code>Admin-Reset</code>. En el reinicio no llega ningún Stop: llega un Accounting-On, y las dos sesiones quedan para que el servidor las cierre.</p></div></section>
+<section><h2>ACK, NAK y Error-Cause: cuando el equipo no puede cumplir</h2><div class="prose"><p>Un NAK sin motivo no sirve para decidir. Por eso la <a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a> definió el atributo <b><code>Error-Cause</code></b> (número 101), que el NAS pone en sus rechazos y, en un caso, en una confirmación. Los códigos se agrupan por centenas: los <b>2xx</b> son avisos que no impiden la operación, los <b>4xx</b> dicen que el pedido tiene un problema y los <b>5xx</b>, que el problema está del lado del NAS o del camino.</p><div class="tbl"><table><thead><tr><th>Código</th><th>Nombre en la norma</th><th>Qué quiere decir</th><th>Qué hace quien mandó la orden</th></tr></thead><tbody><tr><td>201</td><td><i>Residual Session Context Removed</i></td><td>Solo en un Disconnect-ACK: la sesión ya no estaba, pero quedaban restos y se borraron</td><td>Nada: es un «hecho» con nota</td></tr><tr><td>202</td><td><i>Invalid EAP Packet (Ignored)</i></td><td>Venía un paquete EAP que el NAS no pudo usar</td><td>Revisar el pedido</td></tr><tr><td>401</td><td><i>Unsupported Attribute</i></td><td>El NAS no sabe cambiar ese atributo en caliente</td><td>Pasar a reautenticar o desconectar</td></tr><tr><td>402</td><td><i>Missing Attribute</i></td><td>Falta un atributo necesario, por ejemplo el que identifica la sesión o el <code>State</code></td><td>Error del programa: corregir, no reintentar</td></tr><tr><td>403</td><td><i>NAS Identification Mismatch</i></td><td>El pedido dice ser para otro NAS</td><td>Buscar de nuevo dónde está la sesión</td></tr><tr><td>404</td><td><i>Invalid Request</i></td><td>El pedido está mal armado</td><td>Error del programa</td></tr><tr><td>405</td><td><i>Unsupported Service</i></td><td>El NAS no admite ese <code>Service-Type</code>, por ejemplo <code>Authorize-Only</code></td><td>Usar otra orden</td></tr><tr><td>406</td><td><i>Unsupported Extension</i></td><td>El NAS no implementa esa extensión</td><td>Configuración</td></tr><tr><td>407</td><td><i>Invalid Attribute Value</i></td><td>El valor no sirve, por ejemplo un filtro que no existe en ese switch</td><td>Revisar la configuración del NAS</td></tr><tr><td>501</td><td><i>Administratively Prohibited</i></td><td>El NAS tiene prohibido atender ese pedido</td><td>Configuración</td></tr><tr><td>502</td><td><i>Request Not Routable (Proxy)</i></td><td>Un proxy no supo a qué NAS mandarlo</td><td>Revisar el proxy</td></tr><tr><td>503</td><td><i>Session Context Not Found</i></td><td>No hay ninguna sesión con esos datos</td><td>Nada que cortar: la sesión ya terminó o está en otro NAS</td></tr><tr><td>504</td><td><i>Session Context Not Removable</i></td><td>La sesión no se puede cerrar</td><td>Alarma</td></tr><tr><td>505</td><td><i>Other Proxy Processing Error</i></td><td>Otro error en un proxy</td><td>Reintentar más tarde</td></tr><tr><td>506</td><td><i>Resources Unavailable</i></td><td>El NAS está ocupado</td><td>Reintentar con una espera que crece</td></tr><tr><td>507</td><td><i>Request Initiated</i></td><td>Respuesta a <code>Authorize-Only</code>: el NAS va a preguntar él</td><td>Esperar su Access-Request</td></tr><tr><td>508</td><td><i>Multiple Session Selection Unsupported</i></td><td>Los datos apuntan a varias sesiones y el NAS no cambia varias a la vez</td><td>Identificar mejor, por <code>Acct-Session-Id</code></td></tr></tbody></table></div><p>No hace falta memorizarla, pero sí distinguir tres familias de respuesta, porque cada una lleva a un camino distinto. <b>Reintentar</b> tiene sentido con el 506 y con el silencio: si no llega ninguna respuesta, la RFC deja claro que retransmitir es responsabilidad de quien mandó la orden, no del NAS. <b>Cambiar de estrategia</b> corresponde al 401, al 405 y al 407: el NAS no puede hacer eso, y se pasa de un filtro a una reautenticación o a una desconexión. <b>No hacer nada y anotar</b> es la respuesta al 503: la sesión ya no existe, y cuando la persona vuelva a conectarse recibirá la política nueva en su Access-Accept.</p><p>El 503 es el que más aparece en la sede, y casi siempre delata una tabla de sesiones atrasada: un Stop que no llegó o un roaming. Una contabilidad sana es lo que hace que los CoA den en el blanco.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Compara los códigos de error de la primera y la segunda versión del CoA</h3></div><p>FreeRADIUS guarda en archivos separados los atributos de la <a href="https://www.rfc-editor.org/rfc/rfc3576" target="_blank" rel="noopener">RFC 3576</a>, la primera versión del CoA, y los que agregó la <a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a>. Vas a leer los dos en tu pantalla.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc3576 | Select-String "Error-Cause|Service-Type"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc5176 | Select-String "Error-Cause"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc3576 | grep -E "Error-Cause|Service-Type"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s https://raw.githubusercontent.com/FreeRADIUS/freeradius-server/v3.2.x/share/dictionary.rfc5176 | grep "Error-Cause"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera salida, ubica el número del atributo <code>Error-Cause</code> y el valor de <code>Service-Type</code> llamado <code>Authorize-Only</code>.</span></li><li><span>En la segunda, mira qué dos códigos agregó la versión de 2008.</span></li></ol><p><b>Qué observar:</b> <code>Error-Cause</code> es el atributo 101 y <code>Authorize-Only</code> es el valor 17 de <code>Service-Type</code>, el de la reautenticación. La <a href="https://www.rfc-editor.org/rfc/rfc3576" target="_blank" rel="noopener">RFC 3576</a> traía casi toda la tabla; la <a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a> sumó <code>Invalid-Attribute-Value</code> (407) y <code>Multiple-Session-Selection-Unsupported</code> (508), justo los dos que nacen de la experiencia: valores que el equipo no conoce y órdenes que apuntan a más de una sesión.</p></div></section>
+<section><h2>El CoA en la banda ancha está en «BNG» y en «Automatizar el BNG»</h2><div class="prose"><p>Todo esto vale también para las casas de los clientes, con otro NAS: el <b>BNG</b> (<i>Broadband Network Gateway</i>, pasarela de red de banda ancha). Allí el CoA sube a Elena de 200 a 500 Mbps, suspende a quien no pagó y lo reconecta, y lo manda el servicio de órdenes que construye Ramiro. Cómo se ve desde el BNG está en <a href="https://aaramirez.github.io/bng/06-cambiar-en-caliente.html" target="_blank" rel="noopener">Cambiar en caliente</a> del curso «BNG»; cómo se arma, se manda y se reintenta desde un programa, con la decisión para cada <code>Error-Cause</code>, en <a href="https://aaramirez.github.io/automatizacion-del-bng/07-coa-desde-el-codigo.html" target="_blank" rel="noopener">CoA desde el código</a> de «Automatizar el BNG». Cambian la escala y el dueño, no el protocolo.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región descubrió en una auditoría que cuentas de Wi-Fi corporativo de personas que ya no trabajaban allí seguían en la contabilidad semanas después de su baja. Las cuentas estaban deshabilitadas en el directorio; el problema eran sesiones largas de teléfonos que nunca volvían a autenticarse. La corrección tuvo tres partes: un <code>Session-Timeout</code> de ocho horas para el Wi-Fi de empleados, un paso automático en la baja que busca las sesiones vivas de la persona y les manda un Disconnect, y un informe diario que cruza la contabilidad con las bajas del día anterior.</p></div><div class="ml"><b>En la práctica</b><p>Cuando alguien reporta «me sacaron de la red», la contabilidad dice qué pasó antes de que nadie adivine. Busca el Stop de su sesión y lee <code>Acct-Terminate-Cause</code>. Un <code>Admin-Reset</code> quiere decir que la cortó una orden: busca en el registro del servidor qué Disconnect se mandó y por qué. Un <code>Session-Timeout</code> o un <code>Idle-Timeout</code>, que se cumplió un tiempo que puso el servidor. Un <code>Lost-Carrier</code>, que se fue la señal o el cable. Un <code>NAS-Reboot</code>, que se reinició el equipo de red, y entonces no es un reclamo, es un incidente.</p></div><div class="prose"><p>Lo que te llevas: <b>RADIUS no es solo preguntar al entrar: anota lo que pasa durante la sesión y puede cambiarla sin esperar a que el usuario vuelva a conectarse.</b> La contabilidad es el libro que permite saber y la autorización dinámica es el teléfono que permite actuar; y las dos se necesitan, porque una orden solo da en el blanco si el libro dice dónde está la sesión.</p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia hay entre un Interim-Update y un Stop?</summary><p>Los dos llevan los contadores acumulados desde el Start; el intermedio dice que la sesión sigue y el Stop que terminó, con los totales finales y el motivo en <code>Acct-Terminate-Cause</code>.</p></details><details><summary>¿Por qué el servidor no contesta un Accounting-Request si no pudo guardarlo?</summary><p>Porque la <a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a> hace que la respuesta signifique «está escrito». Si no contesta, el NAS reintenta y el registro no se pierde.</p></details><details><summary>Una laptop bajó 6 GB y el reporte dice 1,7 GB. ¿Qué atributo se olvidó?</summary><p><code>Acct-Output-Gigawords</code>: el contador de 32 bits dio una vuelta (4.294.967.296 bytes) y hay que sumar las vueltas al valor de <code>Acct-Output-Octets</code>.</p></details><details><summary>Un punto de acceso se reinicia y manda un Accounting-On. ¿Qué hace el servidor?</summary><p>Cierra todas las sesiones abiertas de ese NAS con el motivo <code>NAS-Reboot</code> y la hora del último aviso de cada una.</p></details><details><summary>Irene manda un Disconnect a la laptop infectada y la laptop vuelve a entrar a la VLAN de empleados. ¿Qué faltó?</summary><p>Cambiar primero la política en el servidor: la laptop se autenticó de nuevo y recibió lo que la política seguía diciendo.</p></details><details><summary>¿Qué significa un CoA-NAK con <code>Error-Cause = 503</code> y qué conviene hacer?</summary><p>Que el NAS no encontró ninguna sesión con esos datos: la sesión ya terminó o está en otro equipo. No se reintenta; se anota y la persona recibirá la política nueva al volver a conectarse.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el roaming rápido en Wi-Fi (802.11r) y cómo cambia la cantidad de sesiones de contabilidad que deja una persona que camina por el edificio?<small>Pista: busca «802.11r fast BSS transition RADIUS accounting».</small></li><li>¿Cómo se protege un CoA con IPsec, que la <a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a> recomienda, y por qué casi nadie lo usa en la práctica?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a> IPsec dynamic authorization».</small></li><li>¿Qué es la precisión de NTP en una red local y qué pasa con los registros cuando un equipo pierde su servidor de hora durante días?<small>Pista: busca «NTP clock drift network devices».</small></li><li>¿Qué es un sistema SIEM por dentro y cómo correlaciona registros de distintas fuentes por hora y por dirección?<small>Pista: busca «SIEM correlation rules».</small></li><li>¿Cuánto tiempo exige la ley de tu país que un proveedor de Internet guarde los registros de quién tuvo cada dirección IP?<small>Pista: busca «retención de datos de tráfico» y el nombre de tu país.</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866: RADIUS Accounting (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2869" target="_blank" rel="noopener">RFC 2869: RADIUS Extensions, con Interim-Update y los gigawords (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176: Dynamic Authorization Extensions to RADIUS (inglés) <small>norma</small></a><a class="vid" href="https://aaramirez.github.io/bng/06-cambiar-en-caliente.html" target="_blank" rel="noopener">Cambiar en caliente, capítulo 6 del curso «BNG» <small>lectura</small></a><a class="vid" href="https://aaramirez.github.io/automatizacion-del-bng/09-contabilidad-y-registros.html" target="_blank" rel="noopener">Contabilidad y registros, capítulo 9 del curso «Automatizar el BNG» <small>lectura</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const GW=4294967296;
+  const GENTE=[
+    {n:'Graciela',u:'graciela@fibraejemplo.example',mac:'3c-22-fb-11-07-a1',cl:'grupo=ti;vlan=130',baja:40e6,sube:6e6},
+    {n:'Irene',u:'irene@fibraejemplo.example',mac:'3c-22-fb-11-07-b2',cl:'grupo=seguridad;vlan=130',baja:15e6,sube:3e6},
+    {n:'Rodrigo',u:'rodrigo@fibraejemplo.example',mac:'3c-22-fb-11-07-c3',cl:'grupo=noc;vlan=120',baja:120e6,sube:10e6}
+  ];
+  const MOT={1:'User-Request',2:'Lost-Carrier',4:'Idle-Timeout',5:'Session-Timeout',11:'NAS-Reboot'};
+  let t, cont, ses, regs, ultimo;
+  const hora=m=>{const h=9+Math.floor(m/60),mi=m%60;return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0');};
+  const mb=b=>(b/1e6).toLocaleString('es',{maximumFractionDigits:0})+' MB';
+  function reset(){t=0;cont=0;ses=[];regs=[];ultimo='Conecta a una o más personas y avanza el reloj.';GENTE.forEach(g=>{g.viva=null;});pintar();}
+  function nuevaSesion(g){
+    cont++;
+    const s={g,id:'AP07-5f21-'+String(cont).padStart(4,'0'),ini:t,vivo:true,abierta:true,ult:t,ultI:t,fin:null,causa:null,baja:0,sube:0};
+    ses.push(s);g.viva=s;
+    reg(s,'Start','Acct-Status-Type = Start (1)\n  User-Name = '+g.u+'\n  Calling-Station-Id = '+g.mac+'\n  NAS-Identifier = AP-SEDE-07\n  Acct-Session-Id = '+s.id+'\n  Class = '+g.cl);
+  }
+  function contadores(s){
+    const og=Math.floor(s.baja/GW),oo=s.baja-og*GW,ig=Math.floor(s.sube/GW),io=s.sube-ig*GW;
+    return '  Acct-Session-Id = '+s.id+'\n  Acct-Session-Time = '+((t-s.ini)*60)+'\n  Acct-Input-Octets = '+io.toLocaleString('es')+(ig?'\n  Acct-Input-Gigawords = '+ig:'')+'\n  Acct-Output-Octets = '+oo.toLocaleString('es')+(og?'\n  Acct-Output-Gigawords = '+og+'   ← el contador dio '+og+(og>1?' vueltas':' vuelta'):'');
+  }
+  function reg(s,tipo,txt){regs.push(hora(t)+'  '+(s?s.g.n:'AP-SEDE-07')+'  Accounting-Request · '+tipo+'\n  '+txt.replace(/^  /,'')+'\n  → aaa-1 lo escribe y contesta Accounting-Response');}
+  function conmutar(i){
+    const g=GENTE[i];
+    if(g.viva){
+      const s=g.viva,c=+$('#a6a-mot').value;
+      s.vivo=false;s.abierta=false;s.fin=t;s.causa=c;s.ult=t;g.viva=null;
+      reg(s,'Stop','Acct-Status-Type = Stop (2)\n'+contadores(s)+'\n  Acct-Terminate-Cause = '+MOT[c]+' ('+c+')');
+      ultimo='<span>'+g.n+' se desconecta a las '+hora(t)+'. El Stop lleva los totales y el motivo <b>'+MOT[c]+'</b>; aaa-1 cierra la fila.</span>';
+    }else{
+      if(t>=175){ultimo='<span class="warn">Se terminó la mañana del laboratorio. Vuelve a empezar.</span>';pintar();return;}
+      nuevaSesion(g);
+      ultimo='<span>'+g.n+' se conecta a las '+hora(t)+'. El punto de acceso manda el Start con el identificador '+g.viva.id+'.</span>';
+    }
+    pintar();
+  }
+  function revisarServidor(){
+    const iv=+$('#a6a-int').value;let txt='';
+    ses.forEach(s=>{if(s.abierta&&!s.vivo&&t-s.ult>=3*iv){s.abierta=false;s.fin=s.ult;s.causa='srv';txt+='<span>aaa-1 cierra por su cuenta la sesión vieja de '+s.g.n+' ('+s.id+'): pasaron tres intervalos sin avisos. Fin anotado: '+hora(s.ult)+', la hora del último aviso.</span>';}});
+    return txt;
+  }
+  function avanzar(min){
+    const iv=+$('#a6a-int').value;let txt='';
+    for(let k=0;k<min;k++){
+      if(t>=180)break;
+      t++;
+      GENTE.forEach(g=>{const s=g.viva;if(!s)return;s.baja+=g.baja;s.sube+=g.sube;if(t-s.ultI>=iv){s.ultI=t;s.ult=t;reg(s,'Interim-Update','Acct-Status-Type = Interim-Update (3)\n'+contadores(s));}});
+      txt+=revisarServidor();
+    }
+    return txt;
+  }
+  function reiniciar(){
+    if(t>=170){ultimo='<span class="warn">Queda poca mañana: vuelve a empezar para probar el reinicio.</span>';pintar();return;}
+    const vivos=GENTE.filter(g=>g.viva);
+    vivos.forEach(g=>{g.viva.vivo=false;g.viva=null;});
+    const t0=t;
+    let txt=avanzar(3);
+    const on=$('#a6a-on').checked;
+    let cer=0;
+    if(on){
+      regs.push(hora(t)+'  AP-SEDE-07  Accounting-Request · Accounting-On\n  Acct-Status-Type = Accounting-On (7)\n  NAS-Identifier = AP-SEDE-07\n  → aaa-1 cierra todas las sesiones abiertas de AP-SEDE-07');
+      ses.forEach(s=>{if(s.abierta&&!s.vivo){s.abierta=false;s.fin=s.ult;s.causa=11;cer++;}});
+    }
+    vivos.forEach(g=>nuevaSesion(g));
+    const hu=ses.filter(s=>s.abierta&&!s.vivo).length;
+    ultimo='<span class="'+(on?'ok':'warn')+'">Corte de energía a las '+hora(t0)+'. AP-SEDE-07 vuelve a las '+hora(t)+(on?' y manda Accounting-On.':' sin avisar nada.')+'</span>'+
+      (vivos.length?'':'<span>No había nadie conectado: prueba con alguna sesión abierta.</span>')+
+      (on?'<span>aaa-1 cerró '+cer+' sesión(es) con NAS-Reboot y la hora del último aviso. Las laptops abrieron sesiones nuevas, limpias.</span>':
+        '<span>Ningún Stop llegó. En aaa-1 quedan '+hu+' sesión(es) huérfanas, que figuran abiertas y no existen; cada persona aparece dos veces. Avanza el reloj: el servidor las cerrará solo cuando pasen tres intervalos sin avisos.</span>')+txt;
+    pintar();
+  }
+  function pintar(){
+    const svg=$('#a6a-svg');const X0=90,W=510,x=m=>X0+m*W/180;
+    let h='';
+    for(let m=0;m<=180;m+=30){h+='<line x1="'+x(m)+'" y1="24" x2="'+x(m)+'" y2="196" stroke="var(--grid)"/><text x="'+x(m)+'" y="16" text-anchor="middle" class="a6a-m">'+hora(m)+'</text>';}
+    GENTE.forEach((g,i)=>{
+      const y=40+i*56;
+      h+='<text x="8" y="'+(y+20)+'" class="a6a-t">'+g.n+'</text>';
+      ses.filter(s=>s.g===g).forEach((s,k)=>{
+        const fin=s.abierta?t:s.fin;
+        const cls=s.vivo?'a6a-viva':(s.abierta?'a6a-huer':'a6a-cerr');
+        const yy=y+(k%2)*16;
+        h+='<rect x="'+x(s.ini)+'" y="'+yy+'" width="'+Math.max(3,x(fin)-x(s.ini))+'" height="14" rx="3" class="'+cls+'"/>';
+        h+='<text x="'+(x(s.ini)+2)+'" y="'+(yy+11)+'" class="a6a-mk">S</text>';
+        if(!s.abierta&&s.causa!=='srv'&&s.causa!==11)h+='<text x="'+(x(s.fin)-9)+'" y="'+(yy+11)+'" class="a6a-mk">P</text>';
+      });
+    });
+    h+='<line x1="'+x(t)+'" y1="24" x2="'+x(t)+'" y2="200" class="a6a-ahora"/>';
+    h+='<rect x="90" y="204" width="12" height="10" class="a6a-viva"/><text x="106" y="213" class="a6a-m">viva</text><rect x="150" y="204" width="12" height="10" class="a6a-huer"/><text x="166" y="213" class="a6a-m">abierta en aaa-1, pero ya no existe</text><rect x="370" y="204" width="12" height="10" class="a6a-cerr"/><text x="386" y="213" class="a6a-m">cerrada · S = Start · P = Stop</text>';
+    svg.innerHTML=h;
+    $('#a6a-gente').innerHTML=GENTE.map((g,i)=>'<div class="a6a-fila"><b>'+g.n+'</b><button type="button" data-i="'+i+'">'+(g.viva?'Desconectar':'Conectar')+'</button><span class="a6a-est'+(g.viva?' on':'')+'">'+(g.viva?'conectada · '+g.viva.id:'desconectada')+'</span></div>').join('');
+    $('#a6a-gente').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>conmutar(+b.dataset.i)));
+    $('#a6a-tb').innerHTML=ses.slice().reverse().map(s=>{
+      const est=s.vivo?'<span class="vi">abierta</span>':(s.abierta?'<span class="hu">abierta · huérfana</span>':'cerrada');
+      const fin=s.abierta?'—':(s.causa==='srv'?'por el servidor, '+hora(s.fin):(MOT[s.causa]+', '+hora(s.fin)));
+      return '<tr><td>'+s.g.n+'</td><td>'+s.id+'</td><td>'+est+'</td><td>'+((( s.abierta?t:s.fin)-s.ini))+' min</td><td>'+mb(s.baja)+'</td><td>'+fin+'</td></tr>';
+    }).join('')||'<tr><td colspan="6">Todavía no hay sesiones.</td></tr>';
+    $('#a6a-reg').textContent=regs.slice(-6).reverse().join('\n\n')||'(sin registros todavía)';
+    const hu=ses.filter(s=>s.abierta&&!s.vivo).length,ab=ses.filter(s=>s.abierta).length;
+    $('#a6a-out').innerHTML='<span class="big">'+hora(t)+' · registros recibidos: '+regs.length+' · sesiones abiertas en aaa-1: '+ab+(hu?' (huérfanas: '+hu+')':'')+'</span>'+ultimo;
+  }
+  $('#a6a-av').addEventListener('click',()=>{if(t>=180){ultimo='<span class="warn">Son las 12:00: fin de la mañana del laboratorio.</span>';pintar();return;}const txt=avanzar(5);ultimo='<span>Pasaron 5 minutos. Las sesiones vivas mandan un Interim-Update cada '+$('#a6a-int').value+' minutos, con los contadores acumulados.</span>'+txt;pintar();});
+  $('#a6a-reb').addEventListener('click',reiniciar);
+  $('#a6a-rst').addEventListener('click',reset);
+  $('#a6a-int').addEventListener('change',()=>{ultimo='<span>Intervalo cambiado: en la sede lo manda aaa-1 en el Access-Accept (Acct-Interim-Interval), así que vale para las sesiones nuevas; aquí se aplica a todas para comparar.</span>';pintar();});
+  reset();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const XA=80,XS=300,XL=520;
+  let orden=null;
+  function simular(){
+    const pol=$('#a6b-pol').value,sw=$('#a6b-sw').value,ses=$('#a6b-ses').value;
+    const M=[],L=[];let fin,txt,cls='ok';
+    const id='Acct-Session-Id=SW3-000207';
+    if(orden==='fil'){
+      M.push({de:XA,a:XS,t:'① CoA-Request · '+id+' · Filter-Id=cuarentena'});
+      if(ses==='no'){M.push({de:XS,a:XA,t:'② CoA-NAK · Error-Cause=503 Session-Context-Not-Found',c:'nak'});L.push([0,30,'off','no está en este puerto']);fin={vlan:'—',ip:'—',al:'—'};cls='warn';txt='El switch no encontró ninguna sesión con ese identificador: la laptop se movió o la sesión terminó sin que el Stop llegara. No se reintenta: hay que buscar dónde está ahora, y eso lo dice la contabilidad.';}
+      else if(sw==='nofil'){M.push({de:XS,a:XA,t:'② CoA-NAK · Error-Cause=401 Unsupported-Attribute',c:'nak'});L.push([0,30,'ok','sigue en la red de empleados']);fin={vlan:'110',ip:'10.110.3.57',al:'toda la red de empleados'};cls='warn';txt='El switch no sabe cambiar el filtro en caliente y, como el CoA es todo o nada, no cambió nada. La laptop infectada sigue en la red. Hay que cambiar de estrategia: reautenticar o desconectar.';}
+      else{M.push({de:XS,a:XA,t:'② CoA-ACK · «hecho»'});L.push([0,1,'ok','normal']);L.push([1,30,'cu','filtro de cuarentena']);fin={vlan:'110',ip:'10.110.3.57',al:'solo el antivirus y los DNS'};
+        txt='El switch aplicó el filtro sin tocar la laptop: misma dirección, misma VLAN, pero ya no alcanza las impresoras ni nada fuera del servidor de actualizaciones. Es la orden más rápida y la menos visible.'+(pol==='emp'?' <b>Ojo:</b> la política de aaa-1 todavía dice «empleado». El filtro vive solo en esta sesión: si la laptop se reconecta, entra limpia a la VLAN 110.':' Como la política ya dice cuarentena, si la laptop se reconecta seguirá aislada.');if(pol==='emp')cls='warn';}
+    }else if(orden==='re'){
+      M.push({de:XA,a:XS,t:'① CoA-Request · '+id+' · Service-Type=Authorize-Only · State'});
+      if(ses==='no'){M.push({de:XS,a:XA,t:'② CoA-NAK · Error-Cause=503',c:'nak'});L.push([0,30,'off','no está en este puerto']);fin={vlan:'—',ip:'—',al:'—'};cls='warn';txt='No hay sesión con ese identificador en este switch: no hay a quién reautenticar.';}
+      else if(sw==='noauth'){M.push({de:XS,a:XA,t:'② CoA-NAK · Error-Cause=405 Unsupported-Service',c:'nak'});L.push([0,30,'ok','sigue en la red de empleados']);fin={vlan:'110',ip:'10.110.3.57',al:'toda la red de empleados'};cls='warn';txt='El switch no implementa la reautenticación por CoA (es opcional en la RFC 5176). Queda el filtro, si lo sabe aplicar, o la desconexión.';}
+      else{
+        M.push({de:XS,a:XA,t:'② CoA-NAK · Error-Cause=507 Request-Initiated',c:'nak'});
+        M.push({de:XS,a:XA,t:'③ Access-Request · Authorize-Only · State'});
+        if(pol==='cu'){
+          M.push({de:XA,a:XS,t:'④ Access-Accept · Tunnel-Private-Group-Id=999'});
+          M.push({de:XS,a:XL,t:'⑤ corta el enlace 2 s; la laptop pide otra dirección',c:'enl'});
+          L.push([0,1,'ok','normal']);L.push([1,4,'off','sin red']);L.push([4,30,'cu','VLAN 999, aislada']);
+          fin={vlan:'999',ip:'10.199.0.23',al:'solo el servidor de remediación'};
+          txt='El NAK con 507 no es un error: el switch avisa que va a preguntar. Pregunta, recibe la VLAN 999 y corta el enlace un par de segundos para que la laptop pida una dirección de la red de cuarentena. El usuario nota un corte breve.';
+        }else{
+          M.push({de:XA,a:XS,t:'④ Access-Accept · Tunnel-Private-Group-Id=110'});
+          L.push([0,30,'ok','sigue igual']);fin={vlan:'110',ip:'10.110.3.57',al:'toda la red de empleados'};cls='warn';
+          txt='La orden funcionó y el resultado no: el switch volvió a preguntar y aaa-1, con la política sin cambiar, contestó otra vez VLAN 110. Primero se cambia la política y después se manda la orden.';
+        }
+      }
+    }else if(orden==='dis'){
+      M.push({de:XA,a:XS,t:'① Disconnect-Request · '+id});
+      if(ses==='no'){M.push({de:XS,a:XA,t:'② Disconnect-NAK · Error-Cause=503',c:'nak'});L.push([0,30,'off','no está en este puerto']);fin={vlan:'—',ip:'—',al:'—'};cls='warn';txt='No había sesión que cerrar en este switch. La laptop sigue conectada en otro lado: busca su sesión actual en la contabilidad.';}
+      else{
+        M.push({de:XS,a:XL,t:'② cierra la sesión del puerto 14',c:'enl'});
+        M.push({de:XS,a:XA,t:'③ Disconnect-ACK'});
+        M.push({de:XS,a:XA,t:'④ Accounting Stop · Terminate-Cause=Admin-Reset'});
+        M.push({de:XL,a:XS,t:'⑤ la laptop se autentica otra vez (802.1X)',c:'enl'});
+        M.push({de:XA,a:XS,t:pol==='cu'?'⑥ Access-Accept · VLAN 999':'⑥ Access-Accept · VLAN 110'});
+        if(pol==='cu'){L.push([0,1,'ok','normal']);L.push([1,7,'off','sin red']);L.push([7,30,'cu','VLAN 999, aislada']);fin={vlan:'999',ip:'10.199.0.23',al:'solo el servidor de remediación'};
+          txt='La sesión se cerró, el Stop dejó constancia con Admin-Reset y la laptop volvió a autenticarse sola en unos segundos. Como la política ya decía cuarentena, entró a la VLAN 999. El usuario nota un corte más largo que con la reautenticación.';}
+        else{L.push([0,1,'ok','normal']);L.push([1,7,'off','sin red']);L.push([7,30,'ok','de vuelta en la VLAN 110']);fin={vlan:'110',ip:'10.110.3.57',al:'toda la red de empleados'};cls='warn';
+          txt='La laptop se desconectó y volvió a entrar en seis segundos a la red de empleados, porque la política seguía diciendo «empleado». Desconectar sin cambiar antes la política solo molesta al usuario.';}
+      }
+    }
+    return {M,L,fin,txt,cls};
+  }
+  function pintar(){
+    const svg=$('#a6b-svg');
+    if(!orden){svg.setAttribute('viewBox','0 0 600 80');svg.innerHTML='<text x="300" y="44" text-anchor="middle" class="a6b-m">Elige las condiciones y la orden que manda aaa-1.</text>';$('#a6b-out').innerHTML='<span>La laptop del puerto 14 de SW-SEDE-3 está escaneando impresoras. Elige qué orden manda aaa-1.</span>';return;}
+    const r=simular();
+    const y0=70,dy=34,yT=y0+r.M.length*dy+16,H=yT+70;
+    svg.setAttribute('viewBox','0 0 600 '+H);
+    let h='<rect x="20" y="10" width="120" height="36" rx="8" class="a6b-p srv"/><text x="80" y="33" text-anchor="middle" class="a6b-pn">aaa-1</text>'+
+      '<rect x="240" y="10" width="120" height="36" rx="8" class="a6b-p"/><text x="300" y="33" text-anchor="middle" class="a6b-pn">SW-SEDE-3</text>'+
+      '<rect x="460" y="10" width="120" height="36" rx="8" class="a6b-p"/><text x="520" y="33" text-anchor="middle" class="a6b-pn">Laptop</text>';
+    [XA,XS,XL].forEach(x=>{h+='<line x1="'+x+'" y1="46" x2="'+x+'" y2="'+(yT-14)+'" class="a6b-vida"/>';});
+    r.M.forEach((m,i)=>{
+      const y=y0+i*dy+8,d=m.a>m.de?-1:1,col=m.c==='nak'?'var(--warm)':(m.c==='enl'?'var(--c-enl)':'var(--c-apl)');
+      h+='<line x1="'+m.de+'" y1="'+y+'" x2="'+(m.a+d*8)+'" y2="'+y+'" class="a6b-l '+(m.c||'')+'"/><path d="M'+m.a+' '+y+' l'+(d*10)+' -5 v10z" style="fill:'+col+'"/>';
+      h+='<text x="300" y="'+(y-7)+'" text-anchor="middle" class="a6b-msg">'+m.t+'</text>';
+    });
+    const X0=60,W=520,x=s=>X0+s*W/30;
+    h+='<text x="10" y="'+(yT+4)+'" class="a6b-m">Lo que vive la laptop, segundo a segundo</text>';
+    r.L.forEach(s=>{const c=s[2]==='ok'?'a6b-ok':(s[2]==='off'?'a6b-off':'a6b-cu');h+='<rect x="'+x(s[0])+'" y="'+(yT+12)+'" width="'+(x(s[1])-x(s[0]))+'" height="22" class="'+c+'"/>';if(x(s[1])-x(s[0])>60)h+='<text x="'+(x(s[0])+6)+'" y="'+(yT+27)+'" class="a6b-w">'+s[3]+'</text>';});
+    for(let s=0;s<=30;s+=5)h+='<text x="'+x(s)+'" y="'+(yT+50)+'" text-anchor="middle" class="a6b-m">'+s+' s</text>';
+    svg.innerHTML=h;
+    $('#a6b-out').innerHTML='<span class="'+r.cls+'">'+({fil:'CoA con filtro',re:'CoA para reautenticar',dis:'Disconnect-Request'})[orden]+' · la laptop termina en VLAN '+r.fin.vlan+' · dirección '+r.fin.ip+' · alcanza: '+r.fin.al+'</span><span>'+r.txt+'</span>';
+  }
+  document.querySelectorAll('[id="06-lab-2"] [data-o]').forEach(b=>b.addEventListener('click',()=>{orden=b.dataset.o;document.querySelectorAll('[id="06-lab-2"] [data-o]').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));pintar();}));
+  ['#a6b-pol','#a6b-sw','#a6b-ses'].forEach(s=>$(s).addEventListener('change',pintar));
+  pintar();
+})();
+</script>
+</body>
+</html>

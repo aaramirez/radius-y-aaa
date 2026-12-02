@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tres preguntas · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="tres-preguntas">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 01 DE 16</span><h1>Quién eres, qué puedes y cuánto usaste: la idea de AAA</h1><p class="lede">Cada vez que una red te deja entrar, un servidor que nadie ve hizo tres preguntas: quién eres, qué puedes hacer y cuánto usaste. Este capítulo separa esas preguntas, presenta a los cuatro actores de toda conversación AAA y recorre las cinco puertas que Fibra Ejemplo tiene que proteger en su propia casa.</p></header>
+<section><div class="prose"><p>Lunes, 8:12 de la mañana, en la sede de Fibra Ejemplo. Andrés, el vendedor de la tienda del centro, vino a una reunión del área comercial. Abre la laptop en el segundo piso y elige la red <code>FibraEjemplo-Sede</code>. La computadora le pide usuario y contraseña, Andrés los escribe y en dos segundos está conectado. Abre el sistema de ventas: funciona. Intenta abrir la consola de un router por curiosidad: la conexión no llega a ningún lado.</p><p>Tres pisos más abajo, en el centro de operaciones, Daniela entrega el turno de noche. Antes de irse escribe un comando en un router de la central Norte y el router lo acepta. Si Andrés escribiera ese mismo comando en ese mismo router, el router lo rechazaría, y además dejaría anotado que alguien lo intentó.</p><p>Ni Andrés ni Daniela vieron a nadie decidir. Pero alguien decidió, en milésimas de segundo, tres cosas sobre cada uno: <b>quién es</b>, <b>qué puede hacer</b> y <b>qué hizo</b>. Esa decisión la toma un servidor que vive en un rack de la red de gestión, y la persona que responde por él es Irene, del área de seguridad. Este curso trata de ese servidor, de los protocolos que usa y de lo que pasa cuando algo falla. Este primer capítulo dibuja el mapa.</p></div></section>
+<section><h2>La analogía del edificio de oficinas</h2><div class="analogia"><b>Imagínalo así</b><p>Piensa en un edificio de oficinas grande. En la entrada hay una recepción: muestras tu documento, la recepcionista lo mira, mira tu cara y te reconoce, o no. Si te reconoce, te entrega una tarjeta. La tarjeta no abre todas las puertas: abre el piso de tu área, la cafetería y el estacionamiento, pero no la sala de servidores ni la oficina de la gerencia. Y cada vez que pasas por un torniquete, el torniquete anota tu tarjeta y la hora. Al final del mes, el edificio sabe quién entró, a qué pisos y cuántas horas estuvo.</p></div><div class="prose"><p>En el edificio hay tres trabajos distintos, y cada uno lo hace una pieza distinta:</p><ul><li><b>La recepción comprueba quién eres.</b> Mira el documento y lo compara con la cara. No decide a qué piso vas.</li><li><b>La tarjeta dice qué puedes hacer.</b> La programaron con tus permisos. La puerta de cada piso solo la lee y obedece: se abre o no se abre.</li><li><b>El torniquete anota lo que hiciste.</b> No juzga ni impide: registra.</li></ul><p>Si el edificio confundiera esos tres trabajos, aparecerían problemas raros. Una recepción que también tuviera que abrir cada puerta sería un cuello de botella; una tarjeta que no supiera de quién es no serviría para auditar; un torniquete que decidiera quién pasa se volvería una segunda recepción, con criterios distintos a la primera.</p><p>Las redes hacen exactamente lo mismo, con otros nombres.</p></div><figure class="fig fig-esquema" id="01-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 440" style="min-width:720px" role="img" aria-label="Tres preguntas, tres trabajos. Columna de autenticación: en el edificio, la recepción mira el documento; en la red, el servidor comprueba la contraseña o el certificado; responde sí o no. Columna de autorización: en el edificio, la tarjeta abre ciertos pisos; en la red, la respuesta dice a qué VLAN entra y qué comandos puede escribir; responde una lista de permisos. Columna de contabilidad: en el edificio, el torniquete anota la hora; en la red, el equipo manda registros de inicio, avance y fin; responde una línea de tiempo con números.">
+  <defs>
+    <symbol id="a12-doc" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16.5c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14 10h4M14 13h4"/></g></symbol>
+    <symbol id="a12-tarj" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></g></symbol>
+    <symbol id="a12-reloj" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></g></symbol>
+  </defs>
+  
+  <rect x="20" y="16" width="290" height="44" rx="10" class="c-apl"/><text x="165" y="44" text-anchor="middle" class="t t-b">Autenticación · ¿quién eres?</text>
+  <rect x="335" y="16" width="290" height="44" rx="10" class="c-tra"/><text x="480" y="44" text-anchor="middle" class="t t-b">Autorización · ¿qué puedes?</text>
+  <rect x="650" y="16" width="290" height="44" rx="10" class="c-red"/><text x="795" y="44" text-anchor="middle" class="t t-b">Contabilidad · ¿qué hiciste?</text>
+
+  <text x="20" y="90" class="t t-xs t-b t-m">EN EL EDIFICIO</text>
+  <rect x="20" y="100" width="290" height="90" rx="10" class="caja"/><use href="#a12-doc" x="34" y="120" width="44" height="44" class="ico"/>
+  <text x="92" y="132" class="t t-b">La recepción</text><text x="92" y="152" class="t t-s t-m">mira el documento y la cara,</text><text x="92" y="168" class="t t-s t-m">y te reconoce o no</text>
+  <rect x="335" y="100" width="290" height="90" rx="10" class="caja"/><use href="#a12-tarj" x="349" y="120" width="44" height="44" class="ico"/>
+  <text x="407" y="132" class="t t-b">La tarjeta</text><text x="407" y="152" class="t t-s t-m">abre tu piso y la cafetería;</text><text x="407" y="168" class="t t-s t-m">la sala de servidores, no</text>
+  <rect x="650" y="100" width="290" height="90" rx="10" class="caja"/><use href="#a12-reloj" x="664" y="120" width="44" height="44" class="ico"/>
+  <text x="722" y="132" class="t t-b">El torniquete</text><text x="722" y="152" class="t t-s t-m">anota tu tarjeta y la hora</text><text x="722" y="168" class="t t-s t-m">cada vez que pasas</text>
+
+  <text x="20" y="222" class="t t-xs t-b t-m">EN LA RED</text>
+  <rect x="20" y="232" width="290" height="96" rx="10" class="c-apl" style="fill-opacity:.6"/>
+  <text x="34" y="256" class="t">El servidor comprueba la</text><text x="34" y="274" class="t">contraseña, el código o el</text><text x="34" y="292" class="t">certificado de Andrés</text><text x="34" y="314" class="t t-s t-mono">usuario + credencial</text>
+  <rect x="335" y="232" width="290" height="96" rx="10" class="c-tra" style="fill-opacity:.6"/>
+  <text x="349" y="256" class="t">La respuesta dice a qué red</text><text x="349" y="274" class="t">entra, por cuánto tiempo y</text><text x="349" y="292" class="t">qué comandos puede escribir</text><text x="349" y="314" class="t t-s t-mono">VLAN 110 · vence 18:00</text>
+  <rect x="650" y="232" width="290" height="96" rx="10" class="c-red" style="fill-opacity:.6"/>
+  <text x="664" y="256" class="t">El equipo de red avisa al</text><text x="664" y="274" class="t">empezar, mientras dura y al</text><text x="664" y="292" class="t">terminar, con tiempos y bytes</text><text x="664" y="314" class="t t-s t-mono">Start · Interim · Stop</text>
+
+  <text x="20" y="362" class="t t-xs t-b t-m">QUÉ RESPONDE</text>
+  
+  <rect x="20" y="372" width="135" height="44" rx="10" class="caja"/><text x="88" y="399" text-anchor="middle" class="t t-b" style="fill:var(--good)">✓ sí</text>
+  <rect x="175" y="372" width="135" height="44" rx="10" class="caja"/><text x="243" y="399" text-anchor="middle" class="t t-b" style="fill:var(--warm)">✗ no</text>
+  
+  <rect x="335" y="372" width="290" height="44" rx="10" class="caja"/><text x="349" y="399" class="t t-s t-mono">red: ventas · tiempo: 8 h · filtro: oficina</text>
+  
+  <rect x="650" y="372" width="290" height="44" rx="10" class="caja"/>
+  <line x1="672" y1="394" x2="918" y2="394" class="ln s-red" style="stroke-width:2"/>
+  <circle cx="680" cy="394" r="5" class="k-red"/><circle cx="760" cy="394" r="4" class="k-red"/><circle cx="840" cy="394" r="4" class="k-red"/><circle cx="910" cy="394" r="5" class="k-red"/>
+  <text x="680" y="412" text-anchor="middle" class="t t-xs">8:12</text><text x="910" y="412" text-anchor="middle" class="t t-xs">11:32</text>
+</svg></div><figcaption><b>Tres preguntas, tres trabajos.</b> Tres columnas, una por pregunta, cada una con su color. Arriba, la escena del edificio: la recepción que mira el documento, la tarjeta que abre ciertos pisos y el torniquete que anota la hora. Debajo, lo mismo en la red: el servidor comprueba la contraseña o el certificado (autenticación); la respuesta dice a qué VLAN entra y qué comandos puede escribir (autorización); el equipo de red manda un registro al empezar, mientras dura y al terminar (contabilidad). Abajo de cada columna, qué responde cada una: sí o no; una lista de permisos; una línea de tiempo con números.</figcaption></figure></section>
+<section><h2>Autenticar, autorizar y contar</h2><div class="prose"><p>A esas tres preguntas se les llama <b>AAA</b> (<i>Authentication, Authorization and Accounting</i>, autenticación, autorización y contabilidad). Se pronuncia «triple A», y cada A es una pregunta distinta.</p><p><b>Autenticación</b> (<i>authentication</i>): ¿eres quien dices ser? La persona, o su equipo, presenta una <b>identidad</b> (<i>identity</i>), por ejemplo un nombre de usuario, y una <b>credencial</b> (<i>credential</i>), algo que prueba que esa identidad es suya: una contraseña, un código del teléfono, un certificado. La respuesta es sí o no. No dice nada de lo que vas a poder hacer.</p><p><b>Autorización</b> (<i>authorization</i>): ¿qué puedes hacer? Una vez que se sabe quién eres, se decide qué te toca: a qué red entras, qué servidores alcanzas, a qué velocidad, por cuánto tiempo, qué comandos puedes escribir en un router. La respuesta no es un sí o un no, sino una <b>lista de permisos</b>.</p><p><b>Contabilidad</b> (<i>accounting</i>): ¿qué hiciste y cuánto usaste? La red deja registros: cuándo empezó la conexión, cuánto duró, cuántos datos pasaron, qué comando se escribió y en qué equipo. La palabra en español suena a dinero, y a veces lo es (en la banda ancha y en la red móvil se cobra con esos registros), pero en una empresa sirve sobre todo para <b>auditar</b>: saber quién estaba conectado cuando pasó algo.</p><h3>Por qué conviene separarlas</h3><p>En la práctica las tres preguntas suelen viajar juntas: la misma respuesta que dice «sí, eres Andrés» dice también «entras a la red de ventas». Pero conviene pensarlas separadas por tres razones.</p><p><b>Cambian a ritmos distintos.</b> La contraseña de Andrés cambia una vez al año. Sus permisos cambian cuando cambia de puesto. Los registros se escriben cada minuto. Si una sola pieza mezclara las tres cosas, cada cambio tocaría a las otras dos.</p><p><b>Las puede responder gente distinta.</b> El directorio de la empresa sabe quién es Andrés y cuál es su contraseña. Quién puede entrar a qué red lo decide seguridad, con Irene. Los registros los consulta auditoría, o el NOC cuando investiga un incidente. Separar las preguntas permite que cada área sea dueña de la suya.</p><p><b>Fallan de maneras distintas.</b> «Usuario o contraseña incorrectos» es una falla de autenticación. «Me conecté, pero no me abre el sistema de ventas» es casi siempre una falla de autorización: la red sabe quién eres, pero te mandó al lugar equivocado. «No sabemos quién estaba conectado a las tres de la mañana» es una falla de contabilidad. Quien atiende el reclamo y sabe distinguirlas, sabe dónde buscar.</p><p>Hay un orden natural: primero se autentica, después se autoriza y la contabilidad corre mientras dura la sesión. Se puede autenticar sin autorizar nada especial (todos los autenticados reciben lo mismo) y se puede contar sin autenticar (un punto de Wi-Fi abierto que solo registra cuántos equipos se conectaron), pero autorizar a alguien a quien no se autenticó es dar permisos a un desconocido.</p><p>Pon a prueba la distinción con situaciones de todos los días.</p></div><div class="lab" id="01-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>¿Cuál de las tres?</h3></div><p class="hint">Quince situaciones del día en Fibra Ejemplo. Para cada una, elige si responde a la autenticación, a la autorización o a la contabilidad, y mira por qué. Al final, el laboratorio te dice cuáles confundiste y qué pista de la situación te habría ayudado.</p><style>
+[id="01-lab-1"] .a1a-barra{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+[id="01-lab-1"] .a1a-bin{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--paper);display:grid;gap:4px;min-width:0}
+[id="01-lab-1"] .a1a-bin b{font:700 .8rem var(--f-display);letter-spacing:.04em;text-transform:uppercase}
+[id="01-lab-1"] .a1a-bin.au b{color:var(--c-apl)} [id="01-lab-1"] .a1a-bin.az b{color:var(--c-tra)} [id="01-lab-1"] .a1a-bin.co b{color:var(--c-red)}
+[id="01-lab-1"] .a1a-bin .a1a-n{font:700 1.3rem var(--f-mono);color:var(--ink)}
+[id="01-lab-1"] .a1a-bin .a1a-p{height:8px;border-radius:4px;background:var(--grid);overflow:hidden}
+[id="01-lab-1"] .a1a-bin .a1a-p i{display:block;height:100%;width:0;transition:width .25s}
+[id="01-lab-1"] .a1a-bin.au .a1a-p i{background:var(--c-apl)} [id="01-lab-1"] .a1a-bin.az .a1a-p i{background:var(--c-tra)} [id="01-lab-1"] .a1a-bin.co .a1a-p i{background:var(--c-red)}
+@media (prefers-reduced-motion: reduce){[id="01-lab-1"] .a1a-bin .a1a-p i{transition:none}}
+[id="01-lab-1"] .a1a-lista{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+[id="01-lab-1"] .a1a-it{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card);display:grid;gap:8px}
+[id="01-lab-1"] .a1a-it.bien{border-color:var(--good);background:var(--good-soft)}
+[id="01-lab-1"] .a1a-it.mal{border-color:var(--warm);background:var(--warm-soft)}
+[id="01-lab-1"] .a1a-q{margin:0;font-size:.95rem;color:var(--ink)}
+[id="01-lab-1"] .a1a-q span{font:700 .8rem var(--f-mono);color:var(--muted);margin-right:6px}
+[id="01-lab-1"] .a1a-ops{display:flex;flex-wrap:wrap;gap:6px}
+[id="01-lab-1"] .a1a-ops button{font:600 .82rem var(--f-display);padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
+[id="01-lab-1"] .a1a-ops button[aria-pressed="true"]{color:var(--card);border-color:transparent}
+[id="01-lab-1"] .a1a-ops button.au[aria-pressed="true"]{background:var(--c-apl)}
+[id="01-lab-1"] .a1a-ops button.az[aria-pressed="true"]{background:var(--c-tra)}
+[id="01-lab-1"] .a1a-ops button.co[aria-pressed="true"]{background:var(--c-red)}
+[id="01-lab-1"] .a1a-ex{margin:0;font-size:.88rem;color:var(--ink)}
+[id="01-lab-1"] .a1a-ex:empty{display:none}
+@media (max-width:520px){[id="01-lab-1"] .a1a-barra{grid-template-columns:1fr}}
+</style>
+<div class="a1a-barra" aria-hidden="true">
+  <div class="a1a-bin au"><b>Autenticación</b><span class="a1a-n" id="a1a-nau">0</span><span class="a1a-p"><i id="a1a-pau"></i></span></div>
+  <div class="a1a-bin az"><b>Autorización</b><span class="a1a-n" id="a1a-naz">0</span><span class="a1a-p"><i id="a1a-paz"></i></span></div>
+  <div class="a1a-bin co"><b>Contabilidad</b><span class="a1a-n" id="a1a-nco">0</span><span class="a1a-p"><i id="a1a-pco"></i></span></div>
+</div>
+<div class="readout texto" id="a1a-out" aria-live="polite"></div>
+<div class="btns"><button type="button" id="a1a-mezclar">Mezclar y empezar de nuevo</button><button type="button" id="a1a-ver">Mostrar todas las respuestas</button></div>
+<ol class="a1a-lista" id="a1a-lista"></ol></div></section>
+<section><h2>Los actores de toda conversación AAA</h2><div class="prose"><p>Cuando Andrés se conecta al Wi-Fi de la sede, intervienen cuatro piezas. Son las mismas cuando Daniela entra a un router, cuando Jorge abre la VPN desde la calle o cuando un cliente de banda ancha enciende su ONT. Cambian los nombres y los protocolos, no los papeles.</p><p><b>El usuario o su equipo.</b> Quien quiere entrar: la laptop de Andrés, el teléfono de un invitado, la computadora de Daniela abriendo una consola. En las normas de redes con puerta se le llama <b>suplicante</b> (<i>supplicant</i>), el que suplica entrar, y es el software del equipo que presenta la identidad y la credencial.</p><p><b>El que controla la puerta.</b> El equipo de red que tiene al usuario enfrente y que puede dejarlo pasar o no: el punto de acceso del Wi-Fi, el puerto del switch, el concentrador de la VPN, el propio router en el que Daniela escribe. En RADIUS se le llama <b>NAS</b> (<i>Network Access Server</i>, servidor de acceso a la red); el nombre viene de la época de los módems, y aunque hoy casi nunca es un «servidor», se quedó. Lo importante es lo que <b>no</b> hace: no sabe quién es Andrés ni qué permisos tiene. Pregunta.</p><p><b>El servidor AAA.</b> El que recibe la pregunta del NAS y decide: comprueba la credencial, elige los permisos y guarda los registros. En Fibra Ejemplo son dos, <code>aaa-1</code> y <code>aaa-2</code>, en la red de gestión <code>10.10.0.0/16</code>, para que si uno cae el otro responda. Es la pieza de Irene.</p><p><b>El directorio detrás.</b> El lugar donde viven las identidades: la lista de empleados, sus contraseñas (o algo derivado de ellas) y los grupos a los que pertenecen. Suele ser un <b>directorio</b> (<i>directory</i>) que se consulta con <b>LDAP</b> (<i>Lightweight Directory Access Protocol</i>, protocolo ligero de acceso a directorios), como Active Directory u OpenLDAP, que aquí aparecen como ejemplos del mercado. En Fibra Ejemplo lo administra Graciela, que también es la responsable del Wi-Fi de la sede. El servidor AAA no debería ser dueño de las identidades: le pregunta al directorio, y así una persona tiene una sola contraseña para todo.</p></div><figure class="fig fig-flujo" id="01-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:760px" role="img" aria-label="Flujo de una conversación AAA. Uno: la laptop de Andrés presenta identidad y credencial al punto de acceso. Dos: el punto de acceso pregunta a aaa-1. Tres: aaa-1 consulta al directorio. Cuatro: el directorio responde contraseña correcta y grupo ventas. Cinco: aaa-1 responde sí con la red de ventas. Seis: el punto de acceso abre la puerta y pone la laptop en esa red. Siete: durante la conexión, el punto de acceso manda registros de inicio, avance y fin a aaa-1.">
+  <defs>
+    <marker id="a13-fl-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a13-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a13-fl-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+  </defs>
+  <rect x="30" y="14" width="150" height="54" rx="10" class="caja"/><text x="105" y="38" text-anchor="middle" class="t t-b">Laptop de Andrés</text><text x="105" y="56" text-anchor="middle" class="t t-s t-m">usuario (suplicante)</text>
+  <rect x="245" y="14" width="150" height="54" rx="10" class="c-tra"/><text x="320" y="38" text-anchor="middle" class="t t-b">Punto de acceso</text><text x="320" y="56" text-anchor="middle" class="t t-s">la puerta (NAS)</text>
+  <rect x="460" y="14" width="150" height="54" rx="10" class="c-apl"/><text x="535" y="38" text-anchor="middle" class="t t-b t-mono">aaa-1</text><text x="535" y="56" text-anchor="middle" class="t t-s">servidor AAA</text>
+  <rect x="675" y="14" width="150" height="54" rx="10" class="c-red"/><text x="750" y="38" text-anchor="middle" class="t t-b">Directorio</text><text x="750" y="56" text-anchor="middle" class="t t-s">las identidades</text>
+  <line x1="105" y1="68" x2="105" y2="520" class="vida"/><line x1="320" y1="68" x2="320" y2="520" class="vida"/><line x1="535" y1="68" x2="535" y2="520" class="vida"/><line x1="750" y1="68" x2="750" y2="520" class="vida"/>
+
+  <line x1="105" y1="112" x2="318" y2="114" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#a13-fl-enl)"/><text x="116" y="104" class="t t-s">① «soy andres» + credencial</text>
+  <line x1="320" y1="160" x2="533" y2="162" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a13-fl-apl)"/><text x="331" y="152" class="t t-s">② ¿lo dejo pasar?</text>
+  <line x1="535" y1="206" x2="748" y2="208" class="ln s-red" style="stroke-width:2.2" marker-end="url(#a13-fl-red)"/><text x="546" y="198" class="t t-s">③ ¿clave correcta? ¿grupos?</text>
+  <line x1="750" y1="252" x2="537" y2="254" class="ln s-red" style="stroke-width:2" marker-end="url(#a13-fl-red)"/><text x="570" y="244" class="t t-s">④ correcta · grupo «ventas»</text>
+  <line x1="535" y1="300" x2="322" y2="302" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a13-fl-apl)"/><text x="344" y="292" class="t t-s">⑤ sí · red de ventas</text>
+  <line x1="320" y1="348" x2="107" y2="350" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#a13-fl-enl)"/><text x="130" y="340" class="t t-s">⑥ puerta abierta</text>
+  <line x1="320" y1="400" x2="533" y2="402" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a13-fl-apl)"/><text x="331" y="392" class="t t-s">⑦ inicio de la sesión</text>
+  <line x1="320" y1="440" x2="533" y2="442" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a13-fl-apl)"/><text x="331" y="432" class="t t-s">⑦ sigue: 40 min, 120 MB</text>
+  <line x1="320" y1="480" x2="533" y2="482" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a13-fl-apl)"/><text x="331" y="472" class="t t-s">⑦ fin: 3 h 20 min, 1,8 GB</text>
+
+  <g class="t t-xs t-b">
+    <path d="M850 150v118" class="ln s-apl" style="stroke-width:3"/><text x="862" y="200" class="k-apl">AUTENTICACIÓN</text><text x="862" y="214" class="t-m">② a ④</text>
+    <path d="M850 284v76" class="ln s-tra" style="stroke-width:3"/><text x="862" y="316" class="k-tra">AUTORIZACIÓN</text><text x="862" y="330" class="t-m">⑤ y ⑥</text>
+    <path d="M850 388v104" class="ln s-red" style="stroke-width:3"/><text x="862" y="434" class="k-red">CONTABILIDAD</text><text x="862" y="448" class="t-m">⑦ toda la sesión</text>
+  </g>
+  <text x="480" y="546" text-anchor="middle" class="t t-s t-m">La laptop nunca habla con aaa-1: el punto de acceso pregunta y aplica la respuesta.</text>
+</svg></div><figcaption><b>Una conversación AAA de punta a punta.</b> Cuatro participantes de izquierda a derecha: la laptop de Andrés, el punto de acceso del segundo piso (el NAS), <code>aaa-1</code> y el directorio; el tiempo corre hacia abajo. ① La laptop presenta su identidad y su credencial al punto de acceso. ② El punto de acceso no decide: le pregunta a <code>aaa-1</code>. ③ <code>aaa-1</code> consulta al directorio si la contraseña es correcta y a qué grupos pertenece Andrés. ④ El directorio responde: correcta, grupo «ventas». ⑤ <code>aaa-1</code> contesta «sí» con los permisos: la red de ventas. ⑥ El punto de acceso abre la puerta y pone a la laptop en esa red. ⑦ Mientras dura la conexión, el punto de acceso le manda a <code>aaa-1</code> los registros de inicio, de avance y de fin. A la derecha, qué pregunta responde cada tramo: autenticación (② a ④), autorización (⑤ y ⑥) y contabilidad (⑦).</figcaption></figure><div class="prose"><p>Fíjate en una consecuencia del diagrama: <b>el usuario nunca habla directamente con el servidor AAA.</b> La laptop habla con el punto de acceso, y el punto de acceso con el servidor. Eso tiene dos ventajas. El servidor queda escondido en una red a la que el usuario no llega, y cualquier equipo de red, de cualquier marca, puede usar el mismo servidor si habla el mismo protocolo. Y tiene un costo: el NAS tiene que ser de confianza, porque es el que traslada la pregunta y el que aplica la respuesta. Si el NAS miente, o si alguien se hace pasar por él, el servidor no se entera. El capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a> trata cómo se protege esa relación y por qué la protección clásica envejeció mal.</p></div></section>
+<section><h2>Por qué centralizar</h2><div class="prose"><p>Podría hacerse todo sin servidor. El Wi-Fi de una casa funciona así: una sola clave, escrita en el router, que conocen todos. Cada router de una red chica puede tener su propio usuario <code>admin</code> con su contraseña. ¿Para qué un servidor aparte?</p><p>Mira las cuentas de Fibra Ejemplo sin él. Tiene unos 150 routers, switches y OLT que administra el NOC, decenas de puntos de acceso en la sede, un concentrador de VPN y 300 empleados. Si cada equipo guardara sus propios usuarios, habría que dar de alta a cada persona del NOC en 150 equipos; cada cambio de contraseña serían 150 cambios; y el día que alguien deja la empresa, habría que acordarse de borrarlo en 150 lugares. Siempre queda uno sin borrar. En la práctica, lo que pasa es peor: se crea un solo usuario compartido, <code>admin</code>, con la misma contraseña en todos los equipos, escrita en una planilla que circula por correo. Nadie sabe quién escribió cada comando, y cambiar esa contraseña es tan trabajoso que nunca se cambia.</p><p>Con un servidor central las cuentas se dan vuelta:</p><ul><li><b>Una identidad por persona, no una por equipo.</b> Daniela entra a los 150 equipos con su propio usuario y su propia contraseña, la misma del correo y del Wi-Fi.</li><li><b>Un solo lugar para dar de baja.</b> Cuando alguien se va, Graciela lo desactiva en el directorio y, en ese instante, deja de entrar al Wi-Fi, a la VPN y a todos los routers.</li><li><b>Una sola política.</b> Quién puede qué se escribe una vez, en el servidor, y no en la configuración de cada equipo.</li><li><b>Un solo registro.</b> Todos los equipos le cuentan al mismo servidor quién entró y qué hizo. Cuando algo se rompe a las tres de la mañana, hay un solo lugar donde buscar.</li></ul></div><figure class="fig fig-comparacion" id="01-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:740px" role="img" aria-label="Comparación. A la izquierda, sin servidor central: un router, un switch y un punto de acceso, cada uno con su propia lista de usuarios; las listas no coinciden y en una sigue una persona que ya se fue; dar de baja a alguien son 150 cambios. A la derecha, con servidor central: los mismos equipos sin listas, unidos a aaa-1 y aaa-2, que consultan un único directorio donde la persona que se fue está tachada una sola vez; dar de baja es un cambio. Abajo, el precio: si los servidores no responden nadie entra, por eso son dos y cada equipo guarda una cuenta local de emergencia.">
+  <defs>
+    <marker id="a14-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <text x="20" y="30" class="t t-b">Sin servidor central</text><text x="20" y="48" class="t t-s t-m">dar de baja a una persona: 150 cambios, y siempre queda uno</text>
+  <text x="500" y="30" class="t t-b">Con servidor central</text><text x="500" y="48" class="t t-s t-m">dar de baja a una persona: 1 cambio, en el directorio</text>
+  <line x1="480" y1="16" x2="480" y2="380" class="ln ln-d"/>
+
+  
+  <g>
+    <rect x="20" y="70" width="130" height="44" rx="8" class="c-tra"/><text x="85" y="97" text-anchor="middle" class="t t-b">Router</text>
+    <rect x="20" y="122" width="130" height="118" rx="8" class="caja"/>
+    <text x="32" y="144" class="t t-s t-mono">admin</text><text x="32" y="164" class="t t-s t-mono">daniela</text><text x="32" y="184" class="t t-s t-mono">rodrigo</text><text x="32" y="204" class="t t-s t-mono k-apl">exempleado</text><text x="32" y="224" class="t t-s t-mono">beatriz</text>
+    <line x1="30" y1="200" x2="140" y2="200" style="stroke:none"/>
+
+    <rect x="170" y="70" width="130" height="44" rx="8" class="c-tra"/><text x="235" y="97" text-anchor="middle" class="t t-b">Switch</text>
+    <rect x="170" y="122" width="130" height="118" rx="8" class="caja"/>
+    <text x="182" y="144" class="t t-s t-mono">admin</text><text x="182" y="164" class="t t-s t-mono">daniela</text><text x="182" y="184" class="t t-s t-mono">rodrigo</text>
+    <text x="182" y="204" class="t t-s t-mono t-m">(falta beatriz)</text>
+
+    <rect x="320" y="70" width="140" height="44" rx="8" class="c-tra"/><text x="390" y="97" text-anchor="middle" class="t t-b">Punto de acceso</text>
+    <rect x="320" y="122" width="140" height="118" rx="8" class="caja"/>
+    <text x="332" y="144" class="t t-s t-mono">clave única</text><text x="332" y="164" class="t t-s t-mono">para todos</text><text x="332" y="184" class="t t-s t-mono t-m">sin nombres</text>
+
+    <text x="20" y="272" class="t t-s">· una lista distinta en cada equipo</text>
+    <text x="20" y="292" class="t t-s">· la cuenta compartida <tspan class="t-mono">admin</tspan>: nadie sabe quién fue</text>
+    <text x="20" y="312" class="t t-s">· la persona que se fue sigue en el router</text>
+    <text x="20" y="332" class="t t-s">· cada equipo guarda su propio registro, o ninguno</text>
+  </g>
+
+  
+  <g>
+    <rect x="500" y="70" width="120" height="44" rx="8" class="c-tra"/><text x="560" y="97" text-anchor="middle" class="t t-b">Router</text>
+    <rect x="640" y="70" width="120" height="44" rx="8" class="c-tra"/><text x="700" y="97" text-anchor="middle" class="t t-b">Switch</text>
+    <rect x="780" y="70" width="160" height="44" rx="8" class="c-tra"/><text x="860" y="97" text-anchor="middle" class="t t-b">Punto de acceso</text>
+    <line x1="560" y1="114" x2="660" y2="160" class="ln s-apl" style="stroke-width:2" marker-end="url(#a14-fl)"/>
+    <line x1="700" y1="114" x2="710" y2="158" class="ln s-apl" style="stroke-width:2" marker-end="url(#a14-fl)"/>
+    <line x1="860" y1="114" x2="760" y2="160" class="ln s-apl" style="stroke-width:2" marker-end="url(#a14-fl)"/>
+    <rect x="610" y="162" width="200" height="50" rx="10" class="c-apl"/><text x="710" y="185" text-anchor="middle" class="t t-b t-mono">aaa-1 · aaa-2</text><text x="710" y="202" text-anchor="middle" class="t t-s">una política, un registro</text>
+    <line x1="710" y1="212" x2="710" y2="236" class="ln s-red" style="stroke-width:2"/>
+    <rect x="610" y="238" width="200" height="104" rx="10" class="c-red"/><text x="710" y="258" text-anchor="middle" class="t t-b">Directorio</text>
+    <text x="630" y="280" class="t t-s t-mono">daniela · rodrigo</text><text x="630" y="298" class="t t-s t-mono">beatriz · andres</text>
+    <text x="630" y="318" class="t t-s t-mono t-m">exempleado</text><line x1="628" y1="314" x2="720" y2="314" class="ln s-apl" style="stroke-width:2"/>
+    <text x="630" y="336" class="t t-s t-m">tachado una sola vez</text>
+  </g>
+
+  <rect x="20" y="394" width="920" height="60" rx="10" class="caja" style="stroke-dasharray:5 4"/>
+  <text x="36" y="418" class="t t-b">El precio de centralizar</text>
+  <text x="36" y="438" class="t t-s t-m">Si los servidores no responden, nadie entra: por eso son dos, viven en la red de gestión y cada equipo guarda una cuenta local de emergencia bajo llave.</text>
+</svg></div><figcaption><b>Sin servidor central y con servidor central.</b> Dos mitades. A la izquierda, tres equipos de red (un router, un switch y un punto de acceso), cada uno con su propia lista de usuarios dibujada al lado; las listas no coinciden y en una sigue apareciendo una persona que ya se fue. Arriba, el costo: dar de baja a alguien son 150 cambios. A la derecha, los mismos tres equipos sin listas, unidos por flechas a <code>aaa-1</code> y <code>aaa-2</code>, que a su vez consultan un único directorio; la persona que se fue está tachada en un solo lugar. Arriba, el costo: un cambio. Una franja abajo recuerda el precio de centralizar: si los servidores no responden, nadie entra, y por eso son dos y cada equipo conserva una cuenta local de emergencia.</figcaption></figure><div class="prose"><p>Centralizar tiene un precio, y conviene decirlo desde el primer capítulo: <b>si el servidor AAA no responde, nadie entra.</b> Por eso nunca es uno solo, por eso vive en una red protegida y por eso cada equipo conserva una cuenta local de emergencia, guardada bajo llave, para el día en que no hay a quién preguntar. Los capítulos <a href="12-tacacs-plus.html">TACACS+</a> y <a href="16-operar-escalar-y-proteger.html">Operar, escalar y proteger</a> vuelven sobre ese precio.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>¿Tu Wi-Fi le pregunta a alguien?</h3></div><p>Vas a mirar cómo se autentica la red Wi-Fi a la que está conectada tu computadora. Solo se lee la configuración de tu propio equipo: no cambia nada. Si usas cable, en Windows y en Linux la segunda línea muestra las redes guardadas.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>netsh wlan show interfaces</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>netsh wlan show profiles</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>system_profiler SPAirPortDataType</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>nmcli -f IN-USE,SSID,SECURITY device wifi list</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>nmcli -f NAME,TYPE connection show</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En Windows, busca la línea «Autenticación» (<i>Authentication</i>) de la red actual. En macOS, busca «Security» bajo «Current Network Information». En Linux, mira la columna <code>SECURITY</code> de la red marcada con un asterisco.</span></li><li><span>Compara con la tabla de abajo.</span></li></ol><div class="tbl"><table><thead><tr><th>Lo que dice</th><th>Qué significa</th></tr></thead><tbody><tr><td><code>WPA2-Personal</code>, <code>WPA3-Personal</code>, <code>WPA2 Personal</code>, o solo <code>WPA2</code> en Linux</td><td>Una clave compartida, la misma para todos. El punto de acceso decide solo; no hay servidor AAA</td></tr><tr><td><code>WPA2-Enterprise</code>, <code>WPA3-Enterprise</code>, <code>WPA2 Enterprise</code>, <code>WPA2 802.1X</code> en Linux</td><td>Cada persona entra con su propia identidad. El punto de acceso le pregunta a un servidor AAA (casi siempre por RADIUS)</td></tr><tr><td><code>Abierta</code>, <code>Open</code>, <code>None</code>, o la columna vacía en Linux</td><td>Sin clave. Puede haber un portal web después, pero el Wi-Fi en sí no autentica</td></tr></tbody></table></div><p><b>Qué observar:</b> en tu casa casi seguro verás «Personal»: hay una sola clave y nadie lleva la cuenta de quién la usa. En una oficina, una universidad o un aeropuerto con eduroam verás «Enterprise»: detrás del punto de acceso hay un servidor que responde las tres preguntas para cada persona. El nombre exacto de cada campo cambia un poco con la versión del sistema y el idioma.</p></div></section>
+<section><h2>De los módems de los noventa a hoy</h2><div class="prose"><p>La historia explica por qué el protocolo más usado para AAA tiene un nombre que suena antiguo.</p><p>A comienzos de los años noventa, conectarse a Internet era marcar un número de teléfono con un <b>módem</b> (<i>modem</i>, modulador-demodulador), el aparato que convertía los datos en sonidos que viajaban por la línea telefónica. Del otro lado, el proveedor tenía <b>bancos de módems</b> (<i>modem banks</i>): armarios con decenas de módems que atendían las llamadas. Cada banco tenía que decidir si quien llamaba era cliente, y cada proveedor tenía muchos bancos.</p><p>En 1991, Merit Network, la organización que operaba una red académica en Michigan, pidió propuestas para resolver ese problema. Livingston Enterprises, un fabricante de esos equipos, propuso un protocolo para que sus servidores de acceso PortMaster le preguntaran a un servidor central. Lo escribió Steve Willens, y se llamó <b>RADIUS</b> (<i>Remote Authentication Dial-In User Service</i>, servicio de autenticación remota de usuarios por marcación). El «<i>Dial-In</i>» del nombre es exactamente eso: los usuarios que llamaban por teléfono.</p><p>El protocolo se volvió estándar del <b>IETF</b> (<i>Internet Engineering Task Force</i>, grupo de trabajo de ingeniería de Internet), la organización que publica las normas de Internet como documentos numerados llamados <b>RFC</b> (<i>Request for Comments</i>, solicitud de comentarios). La primera, la <b><a href="https://www.rfc-editor.org/rfc/rfc2058" target="_blank" rel="noopener">RFC 2058</a></b>, salió en enero de 1997; la versión que se usa hoy es la <b><a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a></b>, de junio de 2000. La contabilidad quedó en un documento aparte, hoy la <b><a href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866</a></b>.</p><p>Los módems desaparecieron, pero el problema que resolvía RADIUS no: un equipo que tiene al usuario enfrente y necesita preguntarle a otro qué hacer con él. Por eso RADIUS siguió vivo en cada nueva puerta que apareció:</p><ul><li><b>La banda ancha</b>: el <b>BNG</b> (<i>Broadband Network Gateway</i>, pasarela de red de banda ancha) de un operador le pregunta a RADIUS por cada casa que se conecta.</li><li><b>El Wi-Fi empresarial</b>: desde los primeros años de la década de 2000, cada punto de acceso le pregunta a RADIUS por cada empleado.</li><li><b>El puerto del switch</b>: el mismo mecanismo, en el cable de cada escritorio.</li><li><b>La VPN</b>: el concentrador le pregunta a RADIUS por cada persona que entra desde afuera.</li><li><b>Las federaciones</b>: eduroam, desde 2003, encadena servidores RADIUS de universidades de todo el mundo.</li></ul><p>Sobrevivió por tres razones que también son sus defectos. Es <b>simple</b>: un paquete corto por <b>UDP</b> (<i>User Datagram Protocol</i>, protocolo de datagramas de usuario), sin conexión previa. Es <b>extensible</b>: cualquiera puede agregar atributos nuevos sin cambiar el protocolo. Y está <b>en todas partes</b>: casi cualquier equipo de red del mercado lo habla. Esa misma simplicidad dejó su seguridad atada a <b>MD5</b> (<i>Message Digest 5</i>, resumen de mensaje 5), una función criptográfica de comienzos de los noventa, y eso tuvo consecuencias en 2024, como cuenta el capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a>.</p></div><figure class="fig fig-esquema" id="01-diagrama-5"><div class="lienzo"><svg viewBox="0 0 960 380" style="min-width:760px" role="img" aria-label="Línea de tiempo de RADIUS de 1991 a hoy. Hitos del protocolo arriba: 1991 propuesta de Livingston para Merit; 1997 RFC 2058; 2000 RFC 2865; 2003 RFC 3579 para EAP; 2012 RadSec sobre TLS, RFC 6614; 2024 ataque Blast-RADIUS; después, la propuesta del IETF para no usarlo sin protección. Abajo, las puertas que se sumaron: módems, banda ancha, Wi-Fi empresarial con 802.1X, eduroam, VPN y Wi-Fi público.">
+  <text x="20" y="28" class="t t-xs t-b k-apl">EL PROTOCOLO</text>
+  <text x="20" y="352" class="t t-xs t-b k-tra">LAS PUERTAS QUE SE FUERON SUMANDO</text>
+  <line x1="40" y1="190" x2="930" y2="190" class="ln" style="stroke-width:3"/>
+  
+  <g class="t t-s t-m">
+    <text x="60" y="210" text-anchor="middle">1990</text><text x="296" y="210" text-anchor="middle">2000</text><text x="532" y="210" text-anchor="middle">2010</text><text x="768" y="210" text-anchor="middle">2020</text><text x="910" y="210" text-anchor="middle">hoy</text>
+  </g>
+  <g>
+    <circle cx="84" cy="190" r="6" class="k-apl"/><line x1="84" y1="184" x2="84" y2="58" class="ln s-apl"/>
+    <text x="90" y="54" class="t t-b">1991</text><text x="90" y="70" class="t t-s">Livingston propone</text><text x="90" y="84" class="t t-s">RADIUS a Merit</text>
+    <circle cx="225" cy="190" r="6" class="k-apl"/><line x1="225" y1="184" x2="225" y2="110" class="ln s-apl"/>
+    <text x="231" y="106" class="t t-b">1997</text><text x="231" y="122" class="t t-s">RFC 2058</text><text x="231" y="136" class="t t-s">primera norma</text>
+    <circle cx="296" cy="190" r="6" class="k-apl"/><line x1="296" y1="184" x2="296" y2="150" class="ln s-apl"/>
+    <text x="302" y="148" class="t t-b">2000</text><text x="302" y="164" class="t t-s">RFC 2865 y 2866</text>
+    <circle cx="367" cy="190" r="6" class="k-apl"/><line x1="367" y1="184" x2="367" y2="58" class="ln s-apl"/>
+    <text x="373" y="54" class="t t-b">2003</text><text x="373" y="70" class="t t-s">RFC 3579:</text><text x="373" y="84" class="t t-s">EAP dentro de RADIUS</text>
+    <circle cx="579" cy="190" r="6" class="k-apl"/><line x1="579" y1="184" x2="579" y2="110" class="ln s-apl"/>
+    <text x="585" y="106" class="t t-b">2012</text><text x="585" y="122" class="t t-s">RadSec: RADIUS</text><text x="585" y="136" class="t t-s">sobre TLS (RFC 6614)</text>
+    <circle cx="862" cy="190" r="7" style="fill:var(--warm)"/><line x1="862" y1="183" x2="862" y2="58" class="ln" style="stroke:var(--warm)"/>
+    <text x="856" y="54" text-anchor="end" class="t t-b">2024</text><text x="856" y="70" text-anchor="end" class="t t-s">Blast-RADIUS:</text><text x="856" y="84" text-anchor="end" class="t t-s">una respuesta falsificada</text>
+    <text x="856" y="122" text-anchor="end" class="t t-s">después: el IETF propone</text><text x="856" y="136" text-anchor="end" class="t t-s">no usarlo sin protección</text>
+  </g>
+  
+  <g>
+    <rect x="60" y="236" width="230" height="30" rx="6" class="c-tra"/><text x="70" y="256" class="t t-s">bancos de módems (marcar por teléfono)</text>
+    <rect x="250" y="272" width="660" height="30" rx="6" class="c-tra" style="fill-opacity:.7"/><text x="260" y="292" class="t t-s">banda ancha: el BNG le pregunta por cada casa</text>
+    <rect x="345" y="308" width="565" height="30" rx="6" class="c-tra" style="fill-opacity:.5"/><text x="355" y="328" class="t t-s">Wi-Fi empresarial y puertos de switch (802.1X) · eduroam (2003) · VPN · Wi-Fi público</text>
+  </g>
+</svg></div><figcaption><b>Treinta y cinco años de RADIUS.</b> Una línea de tiempo de izquierda a derecha, de 1991 a hoy. Arriba, los hitos del protocolo: la propuesta de Livingston para Merit (1991), la primera RFC (2058, 1997), la <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> (2000), las extensiones para EAP (<a href="https://www.rfc-editor.org/rfc/rfc3579" target="_blank" rel="noopener">RFC 3579</a>, <a href="https://www.rfc-editor.org/rfc/rfc2003" target="_blank" rel="noopener">2003</a>), RadSec sobre TLS (<a href="https://www.rfc-editor.org/rfc/rfc6614" target="_blank" rel="noopener">RFC 6614</a>, <a href="https://www.rfc-editor.org/rfc/rfc2012" target="_blank" rel="noopener">2012</a>), el ataque Blast-RADIUS (2024) y la propuesta del IETF para dejar de usarlo sin protección. Debajo, en otro color, las puertas que se fueron sumando: módems, banda ancha, Wi-Fi empresarial con 802.1X, eduroam y la VPN. Las puertas de abajo cambian de tecnología; la pregunta de arriba sigue siendo la misma.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lee el acta de nacimiento de RADIUS</h3></div><p>Vas a descargar el texto de la <a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a> desde el sitio oficial de las RFC y buscar en él quién la escribió, qué puerto le asignaron y quién inventó el protocolo. Es un archivo de texto público.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s -o rfc2865.txt https://www.rfc-editor.org/rfc/rfc2865.txt</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Select-String -Path rfc2865.txt -Pattern 'Livingston|Merit|Willens' | Select-Object -First 8</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Select-String -Path rfc2865.txt -Pattern '1645|1812' | Select-Object -First 4</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Select-String -Path rfc2865.txt -Pattern 'Access-Request|Access-Accept|Access-Reject|Access-Challenge' | Measure-Object</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s -o rfc2865.txt https://www.rfc-editor.org/rfc/rfc2865.txt</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>grep -E 'Livingston|Merit|Willens' rfc2865.txt | head -8</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>grep -E '1645|1812' rfc2865.txt | head -4</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>grep -cE 'Access-Request|Access-Accept|Access-Reject|Access-Challenge' rfc2865.txt</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera búsqueda, mira la cabecera del documento (las empresas de los autores) y la sección de agradecimientos.</span></li><li><span>En la segunda, lee por qué el puerto «oficial» es el 1812 y no el 1645.</span></li><li><span>La última línea cuenta cuántas líneas del documento nombran los cuatro mensajes de acceso.</span></li></ol><p><b>Qué observar:</b> los autores trabajaban en Livingston y en Merit, y el agradecimiento nombra a Steve Willens y a los PortMaster. El texto explica que los primeros servidores usaban el puerto 1645, que chocaba con otro servicio, y que el asignado oficialmente es el 1812: por eso todavía hay equipos configurados con el 1645 y servidores que escuchan en los dos. Los cuatro mensajes aparecen en más de doscientas líneas: son el corazón del protocolo, y el capítulo <a href="03-el-paquete-radius.html">El paquete RADIUS</a> los abre byte por byte.</p></div></section>
+<section><h2>El mapa de protocolos</h2><div class="prose"><p>RADIUS es el más conocido, pero no está solo. Este curso recorre seis protocolos, y conviene ubicarlos desde ahora para no confundirlos. La clave es preguntar <b>entre quiénes</b> habla cada uno.</p><div class="tbl"><table><thead><tr><th>Protocolo</th><th>Entre quiénes habla</th><th>Para qué</th><th>En el curso</th></tr></thead><tbody><tr><td><b>RADIUS</b></td><td>El NAS y el servidor AAA</td><td>Las tres preguntas para quien entra a una red</td><td>Capítulos 3 a 7</td></tr><tr><td><b>EAP</b> (<i>Extensible Authentication Protocol</i>, protocolo de autenticación extensible)</td><td>El usuario y el servidor AAA, pasando por el NAS sin que este lo lea</td><td>Llevar cualquier método de autenticación (contraseña, certificado, tarjeta SIM) dentro de un sobre</td><td>Capítulos 8 y 9</td></tr><tr><td><b>802.1X</b> (la norma IEEE de control de acceso por puerto)</td><td>El usuario y el NAS, en la red local, antes de tener dirección IP</td><td>Mantener cerrado el puerto del switch o el Wi-Fi hasta que EAP termine bien</td><td>Capítulos 10 y 11</td></tr><tr><td><b>TACACS+</b> (<i>Terminal Access Controller Access-Control System Plus</i>, sistema de control de acceso para controladores de terminales, versión ampliada)</td><td>El router o switch y su servidor</td><td>Las tres preguntas para quien <b>administra</b> el equipo, comando por comando</td><td>Capítulo 12</td></tr><tr><td><b>Diameter</b> (un juego de palabras: el doble del radio)</td><td>Los nodos de la red móvil entre sí</td><td>AAA y cobro en tiempo real en 4G, y parte de 5G</td><td>Capítulo 13</td></tr><tr><td><b>LDAP</b></td><td>El servidor AAA y el directorio</td><td>Preguntar quién es alguien y a qué grupos pertenece</td><td>Capítulo 14</td></tr></tbody></table></div><p>Dos ideas ordenan la tabla. La primera: <b>los protocolos se apilan, no compiten.</b> Cuando Andrés se conecta al Wi-Fi de la sede, su laptop habla 802.1X con el punto de acceso; adentro de 802.1X viaja EAP; el punto de acceso mete ese EAP dentro de RADIUS para llevarlo a <code>aaa-1</code>; y <code>aaa-1</code> le pregunta al directorio por LDAP. Cuatro protocolos en una sola conexión, cada uno en su tramo.</p><p>La segunda: <b>cada uno tiene su terreno.</b> RADIUS es para entrar a una red. TACACS+ es para administrar equipos, porque autoriza cada comando por separado y viaja sobre <b>TCP</b> (<i>Transmission Control Protocol</i>, protocolo de control de transmisión), con conexión. Diameter es para la red móvil, donde los servidores conversan sin parar en las dos direcciones. Hay zonas grises (se puede administrar un router con RADIUS, y muchos lo hacen), y los capítulos de cada uno explican cuándo conviene cuál.</p></div><figure class="fig fig-capas" id="01-diagrama-6"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:760px" role="img" aria-label="Dónde vive cada protocolo en una conexión al Wi-Fi de la sede. Tramo laptop a punto de acceso: 802.1X sobre la red local con EAP adentro. Tramo punto de acceso a aaa-1: RADIUS sobre UDP con el mismo EAP adentro. Tramo aaa-1 a directorio: LDAP sobre TCP. EAP es la única capa de punta a punta, entre la laptop y aaa-1. Abajo, en gris, un router que pregunta a tacacs-1 por TACACS+ sobre TCP y dos nodos de la red móvil que hablan Diameter.">
+  
+  <rect x="20" y="300" width="150" height="50" rx="10" class="caja"/><text x="95" y="330" text-anchor="middle" class="t t-b">Laptop</text>
+  <rect x="290" y="300" width="160" height="50" rx="10" class="c-tra"/><text x="370" y="330" text-anchor="middle" class="t t-b">Punto de acceso</text>
+  <rect x="570" y="300" width="150" height="50" rx="10" class="c-apl"/><text x="645" y="330" text-anchor="middle" class="t t-b t-mono">aaa-1</text>
+  <rect x="800" y="300" width="140" height="50" rx="10" class="c-red"/><text x="870" y="330" text-anchor="middle" class="t t-b">Directorio</text>
+  <line x1="170" y1="325" x2="290" y2="325" class="ln ln-d" style="stroke-width:2"/><text x="230" y="318" text-anchor="middle" class="t t-s t-m">radio</text>
+  <line x1="450" y1="325" x2="570" y2="325" class="ln" style="stroke-width:2"/><text x="510" y="318" text-anchor="middle" class="t t-s t-m">cable</text>
+  <line x1="720" y1="325" x2="800" y2="325" class="ln" style="stroke-width:2"/>
+
+  
+  <rect x="95" y="236" width="275" height="40" rx="6" class="c-enl"/><text x="232" y="261" text-anchor="middle" class="t t-b">802.1X (EAPOL) · red local</text>
+  
+  <rect x="370" y="236" width="275" height="40" rx="6" class="c-tra"/><text x="507" y="261" text-anchor="middle" class="t t-b">RADIUS sobre UDP</text>
+  
+  <rect x="645" y="236" width="225" height="40" rx="6" class="c-red"/><text x="757" y="261" text-anchor="middle" class="t t-b">LDAP sobre TCP</text>
+  
+  <rect x="95" y="180" width="550" height="40" rx="6" class="c-apl"/><text x="370" y="205" text-anchor="middle" class="t t-b">EAP: el sobre que va de la laptop al servidor</text>
+  
+  <rect x="95" y="124" width="550" height="40" rx="6" class="caja" style="stroke-dasharray:5 4"/><text x="370" y="149" text-anchor="middle" class="t">adentro del sobre: el método (contraseña en un túnel, certificado…)</text>
+  <text x="20" y="40" class="t t-b">Una sola conexión, cuatro protocolos</text>
+  <text x="20" y="60" class="t t-s t-m">Cada protocolo recorre su tramo. El punto de acceso traslada el sobre EAP de un protocolo a otro sin abrirlo.</text>
+  <line x1="370" y1="164" x2="370" y2="300" class="ln ln-d" style="stroke-width:1.4"/>
+  <text x="376" y="100" class="t t-s k-tra">el punto de acceso pasa EAP</text><text x="376" y="114" class="t t-s k-tra">de 802.1X a RADIUS</text>
+
+  
+  <g class="apagado">
+    <line x1="20" y1="372" x2="940" y2="372" class="ln ln-d"/>
+    <rect x="20" y="390" width="150" height="40" rx="8" class="caja"/><text x="95" y="415" text-anchor="middle" class="t t-b">Router</text>
+    <rect x="290" y="390" width="160" height="40" rx="8" class="caja"/><text x="370" y="415" text-anchor="middle" class="t t-b t-mono">tacacs-1</text>
+    <line x1="170" y1="410" x2="290" y2="410" class="ln" style="stroke-width:2"/><text x="230" y="403" text-anchor="middle" class="t t-s">TACACS+ · TCP</text>
+    <rect x="570" y="390" width="150" height="40" rx="8" class="caja"/><text x="645" y="415" text-anchor="middle" class="t t-b">Nodo móvil</text>
+    <rect x="800" y="390" width="140" height="40" rx="8" class="caja"/><text x="870" y="415" text-anchor="middle" class="t t-b">Nodo móvil</text>
+    <line x1="720" y1="410" x2="800" y2="410" class="ln" style="stroke-width:2"/><text x="760" y="403" text-anchor="middle" class="t t-s">Diameter</text>
+  </g>
+  <text x="20" y="456" class="t t-s t-m">En gris, los otros dos mundos del curso: administrar equipos (capítulo 12) y la red móvil (capítulo 13).</text>
+</svg></div><figcaption><b>Dónde vive cada protocolo.</b> Una conexión al Wi-Fi de la sede dibujada como tramos de izquierda a derecha: la laptop, el punto de acceso, <code>aaa-1</code> y el directorio. Encima de cada tramo, el protocolo que lo recorre, en capas: entre la laptop y el punto de acceso, 802.1X sobre la red local y EAP adentro; entre el punto de acceso y <code>aaa-1</code>, RADIUS sobre UDP con el mismo EAP adentro; entre <code>aaa-1</code> y el directorio, LDAP sobre TCP. EAP es la única capa que va de punta a punta: es el sobre que el punto de acceso traslada sin abrir. Debajo, en gris, los otros dos mundos del curso: un router que le pregunta a <code>tacacs-1</code> por TACACS+ sobre TCP, y dos nodos de la red móvil que hablan Diameter.</figcaption></figure></section>
+<section><h2>Fibra Ejemplo y sus cinco puertas</h2><div class="prose"><p>Fibra Ejemplo es el operador ficticio de los cursos de Telco: unos cien mil clientes de fibra en tres ciudades. Sus clientes de banda ancha se autentican con RADIUS cada vez que su ONT se conecta al BNG, con los servidores <code>radius-1</code> y <code>radius-2</code> que mantiene Ramiro. Esa historia, con sus sesiones, sus planes y sus órdenes de corte y reconexión, está contada en <a href="https://aaramirez.github.io/bng/temario.html" target="_blank" rel="noopener">BNG: la puerta de banda ancha</a> y, desde el código, en <a href="https://aaramirez.github.io/automatizacion-del-bng/temario.html" target="_blank" rel="noopener">Automatizar el BNG</a>. Aquí la usaremos solo para comparar.</p><p>Este curso mira otra cosa: <b>la propia casa del operador</b>. Además de dar acceso a sus clientes, Fibra Ejemplo tiene que proteger el acceso a su red y a su gente. Irene lo resume en una lista de cinco puertas, y el curso le diseña, monta y opera el sistema AAA de cada una.</p><p><b>1. El Wi-Fi de la sede.</b> Trescientos empleados, sus laptops y teléfonos, en la red <code>FibraEjemplo-Sede</code>, con <b>WPA2-Enterprise</b> y <b>WPA3-Enterprise</b> (los modos del Wi-Fi en que cada persona entra con su propia identidad). Pregunta el punto de acceso; responde <code>aaa-1</code> por RADIUS, con EAP adentro; detrás está el directorio de Graciela. Los invitados tienen su propia red, separada. La red de cable de los escritorios usa el mismo mecanismo en cada puerto del switch.</p><p><b>2. Las consolas de los equipos.</b> Unos 150 routers, switches y OLT, como <code>OLT-NORTE-1</code> o <code>AGR-NORTE-1</code>, que administran Rodrigo, Daniela, Beatriz y el resto del NOC. Pregunta cada equipo; responde <code>tacacs-1</code> por TACACS+, que autoriza cada comando y anota quién lo escribió.</p><p><b>3. La VPN de los técnicos.</b> Jorge, Marta, Raúl y los demás técnicos de campo entran desde la calle a los sistemas internos con una <b>VPN</b> (<i>Virtual Private Network</i>, red privada virtual), un túnel cifrado por Internet. Pregunta el concentrador de la VPN; responde <code>aaa-2</code> por RADIUS, con un segundo factor en el teléfono.</p><p><b>4. El Wi-Fi público de las plazas.</b> Puntos de acceso que Fibra Ejemplo instaló en plazas de sus ciudades y que quiere sumar a <b>OpenRoaming</b>, la federación de Wi-Fi público con la que un teléfono se conecta solo, con la identidad de su proveedor. Pregunta el punto de la plaza; el pedido viaja por RADIUS de un servidor a otro hasta el proveedor de identidad del visitante, que puede estar en otro país.</p><p><b>5. El móvil.</b> Un acuerdo para vender telefonía móvil como <b>operador móvil virtual</b> (<i>MVNO</i>, <i>Mobile Virtual Network Operator</i>), sobre la red de otro operador. Pregunta el núcleo de la red móvil; las respuestas viajan por Diameter, y una parte la pone Fibra Ejemplo y otra el dueño de la red.</p></div><figure class="fig fig-arquitectura" id="01-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:760px" role="img" aria-label="Las cinco puertas de Fibra Ejemplo. Fila 1: un empleado con su laptop se conecta al punto de acceso de la sede por 802.1X y EAP; el punto de acceso pregunta a aaa-1 y aaa-2 por RADIUS, que consultan el directorio. Fila 2: una persona del NOC entra por SSH a un router, que pregunta a tacacs-1 y tacacs-2 por TACACS+. Fila 3: un técnico en la calle abre la VPN; el concentrador pregunta a aaa-2 por RADIUS, con segundo factor. Fila 4: un visitante en una plaza se conecta al punto de Wi-Fi público, que pregunta por RADIUS y RadSec al proveedor de identidad del visitante. Fila 5: un cliente móvil se conecta al núcleo del operador anfitrión, que usa Diameter. Abajo, en gris, la puerta de banda ancha de los clientes con la ONT, el BNG y radius-1, que es de otro curso.">
+  <defs>
+    <marker id="a11-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a11-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  
+  <rect x="560" y="52" width="380" height="250" rx="12" class="d-oper" style="opacity:.55"/>
+  <text x="572" y="292" class="t t-xs t-b k-oper">RED DE GESTIÓN 10.10.0.0/16 · SERVIDORES PROPIOS</text>
+  <rect x="560" y="310" width="380" height="132" rx="12" class="d-inet" style="opacity:.55"/>
+  <text x="572" y="434" class="t t-xs t-b k-inet">FUERA DE FIBRA EJEMPLO</text>
+
+  <text x="20" y="36" class="t t-xs t-b t-m">QUIÉN QUIERE ENTRAR</text>
+  <text x="290" y="36" class="t t-xs t-b t-m">QUIÉN CONTROLA LA PUERTA (NAS)</text>
+  <text x="572" y="36" class="t t-xs t-b t-m">A QUIÉN LE PREGUNTA</text>
+
+  
+  <rect x="20" y="64" width="200" height="50" rx="10" class="caja"/><text x="34" y="85" class="t t-b">1 · Empleado</text><text x="34" y="103" class="t t-s t-m">laptop o teléfono, en la sede</text>
+  <line x1="220" y1="89" x2="288" y2="89" class="ln s-enl" style="stroke-width:2" marker-end="url(#a11-fl)"/><text x="228" y="80" class="t t-s k-enl">802.1X</text>
+  <rect x="290" y="64" width="200" height="50" rx="10" class="c-tra"/><text x="304" y="85" class="t t-b">Punto de acceso</text><text x="304" y="103" class="t t-s">FibraEjemplo-Sede</text>
+  <line x1="490" y1="89" x2="578" y2="89" class="ln s-apl" style="stroke-width:2" marker-end="url(#a11-fl-apl)"/><text x="498" y="80" class="t t-s k-apl">RADIUS</text>
+  <rect x="580" y="64" width="190" height="50" rx="10" class="c-apl"/><text x="594" y="85" class="t t-b t-mono">aaa-1 · aaa-2</text><text x="594" y="103" class="t t-s">EAP adentro</text>
+
+  
+  <rect x="20" y="144" width="200" height="50" rx="10" class="caja"/><text x="34" y="165" class="t t-b">2 · Persona del NOC</text><text x="34" y="183" class="t t-s t-m">consola en un router</text>
+  <line x1="220" y1="169" x2="288" y2="169" class="ln s-enl" style="stroke-width:2" marker-end="url(#a11-fl)"/><text x="228" y="160" class="t t-s k-enl">SSH</text>
+  <rect x="290" y="144" width="200" height="50" rx="10" class="c-tra"/><text x="304" y="165" class="t t-b">Router o switch</text><text x="304" y="183" class="t t-s">uno de unos 150</text>
+  <line x1="490" y1="169" x2="578" y2="169" class="ln s-apl" style="stroke-width:2" marker-end="url(#a11-fl-apl)"/><text x="498" y="160" class="t t-s k-apl">TACACS+</text>
+  <rect x="580" y="144" width="190" height="50" rx="10" class="c-apl"/><text x="594" y="165" class="t t-b t-mono">tacacs-1 · tacacs-2</text><text x="594" y="183" class="t t-s">cada comando</text>
+
+  
+  <rect x="20" y="224" width="200" height="50" rx="10" class="caja"/><text x="34" y="245" class="t t-b">3 · Técnico de campo</text><text x="34" y="263" class="t t-s t-m">desde la calle</text>
+  <line x1="220" y1="249" x2="288" y2="249" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a11-fl)"/><text x="228" y="240" class="t t-s k-enl">túnel</text>
+  <rect x="290" y="224" width="200" height="50" rx="10" class="c-tra"/><text x="304" y="245" class="t t-b">Concentrador VPN</text><text x="304" y="263" class="t t-s">borde de la red</text>
+  <line x1="490" y1="249" x2="578" y2="249" class="ln s-apl" style="stroke-width:2" marker-end="url(#a11-fl-apl)"/><text x="498" y="240" class="t t-s k-apl">RADIUS</text>
+  <rect x="580" y="224" width="190" height="50" rx="10" class="c-apl"/><text x="594" y="245" class="t t-b t-mono">aaa-2 · aaa-1</text><text x="594" y="263" class="t t-s">con segundo factor</text>
+
+  
+  <rect x="800" y="64" width="128" height="210" rx="10" class="c-red"/>
+  <text x="864" y="150" text-anchor="middle" class="t t-b">Directorio</text>
+  <text x="864" y="170" text-anchor="middle" class="t t-s">LDAP</text>
+  <text x="864" y="188" text-anchor="middle" class="t t-s">(Graciela)</text>
+  <line x1="770" y1="89" x2="798" y2="110" class="ln s-red" style="stroke-width:1.6"/>
+  <line x1="770" y1="169" x2="798" y2="169" class="ln s-red" style="stroke-width:1.6"/>
+  <line x1="770" y1="249" x2="798" y2="228" class="ln s-red" style="stroke-width:1.6"/>
+
+  
+  <rect x="20" y="324" width="200" height="50" rx="10" class="caja"/><text x="34" y="345" class="t t-b">4 · Visitante</text><text x="34" y="363" class="t t-s t-m">teléfono, en una plaza</text>
+  <line x1="220" y1="349" x2="288" y2="349" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a11-fl)"/><text x="228" y="340" class="t t-s k-enl">Wi-Fi</text>
+  <rect x="290" y="324" width="200" height="50" rx="10" class="c-tra"/><text x="304" y="345" class="t t-b">Punto de Wi-Fi público</text><text x="304" y="363" class="t t-s">OpenRoaming</text>
+  <line x1="490" y1="349" x2="578" y2="349" class="ln s-apl" style="stroke-width:2" marker-end="url(#a11-fl-apl)"/><text x="498" y="340" class="t t-s k-apl">RadSec</text>
+  <rect x="580" y="324" width="348" height="50" rx="10" class="caja"/><text x="594" y="345" class="t t-b">Proveedor de identidad del visitante</text><text x="594" y="363" class="t t-s t-m">por una cadena de proxies RADIUS, quizás en otro país</text>
+
+  
+  <rect x="20" y="384" width="200" height="50" rx="10" class="caja"/><text x="34" y="405" class="t t-b">5 · Cliente móvil</text><text x="34" y="423" class="t t-s t-m">teléfono con SIM</text>
+  <line x1="220" y1="409" x2="288" y2="409" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a11-fl)"/><text x="228" y="400" class="t t-s k-enl">radio</text>
+  <rect x="290" y="384" width="200" height="50" rx="10" class="c-tra"/><text x="304" y="405" class="t t-b">Núcleo móvil</text><text x="304" y="423" class="t t-s">del operador anfitrión</text>
+  <line x1="490" y1="409" x2="578" y2="409" class="ln s-apl" style="stroke-width:2" marker-end="url(#a11-fl-apl)"/><text x="498" y="400" class="t t-s k-apl">Diameter</text>
+  <rect x="580" y="384" width="348" height="40" rx="10" class="caja"/><text x="594" y="409" class="t t-b">Suscriptores y cobro <tspan class="t-s t-m" font-weight="400">· parte de cada operador</tspan></text>
+
+  
+  <g class="apagado">
+    <line x1="20" y1="462" x2="940" y2="462" class="ln ln-d"/>
+    <rect x="20" y="478" width="200" height="50" rx="10" class="caja"/><text x="34" y="499" class="t t-b">Cliente de banda ancha</text><text x="34" y="517" class="t t-s">ONT de la casa</text>
+    <line x1="220" y1="503" x2="288" y2="503" class="ln" style="stroke-width:2" marker-end="url(#a11-fl)"/>
+    <rect x="290" y="478" width="200" height="50" rx="10" class="caja"/><text x="304" y="499" class="t t-b t-mono">BNG-NORTE-1</text><text x="304" y="517" class="t t-s">central Norte</text>
+    <line x1="490" y1="503" x2="578" y2="503" class="ln" style="stroke-width:2" marker-end="url(#a11-fl)"/><text x="498" y="494" class="t t-s">RADIUS</text>
+    <rect x="580" y="478" width="190" height="50" rx="10" class="caja"/><text x="594" y="499" class="t t-b t-mono">radius-1 · radius-2</text><text x="594" y="517" class="t t-s">de Ramiro</text>
+  </g>
+  <text x="790" y="500" class="t t-s t-m">otra puerta:</text>
+  <text x="790" y="518" class="t t-s t-m">curso «BNG»</text>
+  <text x="480" y="552" text-anchor="middle" class="t t-s t-m">Flechas rosadas: el protocolo AAA entre la puerta y su servidor. El usuario nunca habla con el servidor directamente.</text>
+</svg></div><figcaption><b>Las cinco puertas de Fibra Ejemplo.</b> A la izquierda, quién quiere entrar en cada puerta: un empleado con su laptop, una persona del NOC con su consola, un técnico en la calle, un visitante en una plaza y un cliente móvil. En el medio, el equipo que controla cada puerta: el punto de acceso de la sede, un router de la red, el concentrador de VPN, el punto de Wi-Fi de la plaza y el núcleo móvil del operador anfitrión. A la derecha, en la red de gestión <code>10.10.0.0/16</code>, a quién le pregunta cada uno: <code>aaa-1</code> y <code>aaa-2</code> (RADIUS) para la sede, la VPN y la plaza; <code>tacacs-1</code> y <code>tacacs-2</code> (TACACS+) para las consolas; y Diameter hacia el operador anfitrión para el móvil. Detrás de todos, el directorio. En gris, abajo, la sexta puerta que no es de este curso: la ONT de un cliente, el BNG y <code>radius-1</code>, que se estudian en «BNG».</figcaption></figure><div class="prose"><p>Las cinco puertas no se protegen igual, y elegir para cada una es lo que hace Irene durante todo el curso: qué método de autenticación, qué permisos, qué registros, qué pasa si el servidor no responde. Prueba tú.</p></div><div class="lab" id="01-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Las cinco puertas</h3></div><p class="hint">Elige una puerta de Fibra Ejemplo y una persona que intenta entrar. Mira quién pregunta, a quién, con qué protocolo y por qué puerto, dónde está guardada la respuesta y qué registro queda. Compara dos puertas y fíjate en lo que cambia y en lo que se repite.</p><style>
+[id="01-lab-2"] svg{min-width:620px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="01-lab-2"] svg .a1b-caja{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="01-lab-2"] svg .a1b-caja.nas{fill:var(--c-tra-s);stroke:var(--c-tra)}
+[id="01-lab-2"] svg .a1b-caja.srv{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="01-lab-2"] svg .a1b-caja.dir{fill:var(--c-red-s);stroke:var(--c-red)}
+[id="01-lab-2"] svg .a1b-t{fill:var(--ink);font-size:13px;font-weight:700}
+[id="01-lab-2"] svg .a1b-s{fill:var(--muted);font-size:11.5px}
+[id="01-lab-2"] svg .a1b-m{fill:var(--ink);font:600 11.5px var(--f-mono)}
+[id="01-lab-2"] svg .a1b-ln{stroke:var(--muted);stroke-width:2;fill:none}
+[id="01-lab-2"] svg .a1b-ln.p1{stroke:var(--c-enl)} [id="01-lab-2"] svg .a1b-ln.p2{stroke:var(--c-apl)} [id="01-lab-2"] svg .a1b-ln.p3{stroke:var(--c-red)}
+[id="01-lab-2"] svg .a1b-k1{fill:var(--c-enl);font-size:11.5px;font-weight:700} [id="01-lab-2"] svg .a1b-k2{fill:var(--c-apl);font-size:11.5px;font-weight:700} [id="01-lab-2"] svg .a1b-k3{fill:var(--c-red);font-size:11.5px;font-weight:700}
+[id="01-lab-2"] svg .a1b-ok{fill:var(--good)} [id="01-lab-2"] svg .a1b-no{fill:var(--warm)}
+[id="01-lab-2"] svg .a1b-res{fill:var(--card);font-size:15px;font-weight:700}
+[id="01-lab-2"] svg .a1b-gris{opacity:.55}
+[id="01-lab-2"] svg .a1b-reg{fill:var(--paper);stroke:var(--line);stroke-dasharray:4 4}
+</style>
+<div class="opciones">
+  <label>Puerta
+    <select id="a1b-p">
+      <option value="wifi">1 · Wi-Fi de la sede</option>
+      <option value="cons">2 · Consolas de los equipos</option>
+      <option value="vpn">3 · VPN de los técnicos</option>
+      <option value="plaza">4 · Wi-Fi público de las plazas</option>
+      <option value="movil">5 · Móvil (operador virtual)</option>
+      <option value="bng">Para comparar: banda ancha de un cliente</option>
+    </select></label>
+  <label>Quién intenta entrar
+    <select id="a1b-q"></select></label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a1b-svg" viewBox="0 0 760 300" role="img" aria-label="Cadena de una puerta: quién intenta entrar, el equipo que controla la puerta, el servidor al que le pregunta y dónde vive la identidad, con el protocolo de cada tramo"></svg></div>
+<div class="readout texto" id="a1b-out" aria-live="polite"></div>
+<p class="hint">Las direcciones y los nombres de los servidores son del ejemplo del curso. Los puertos son los registrados en la IANA para cada protocolo.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región tenía la misma contraseña de administrador en todos sus routers y switches desde hacía años, guardada en una planilla compartida. Cuando una persona del equipo de red dejó la empresa, alguien propuso cambiarla y la idea se descartó: eran demasiados equipos para hacerlo en una noche y había scripts que la tenían escrita. Meses después, un cambio de configuración tiró un enlace de madrugada y no hubo forma de saber quién lo hizo, porque todos entraban con el mismo usuario. El proyecto que siguió no fue técnicamente difícil: un par de servidores AAA, una cuenta por persona, autorización por perfil y registro de cada comando. Lo difícil fue encontrar todos los scripts con la contraseña vieja. La lección: la cuenta compartida no ahorra trabajo, lo pospone hasta el peor momento.</p></div><div class="ml"><b>En la práctica</b><p>Cuando alguien de la sede llama diciendo «el Wi-Fi no me deja entrar», las tres preguntas ordenan la conversación. Si el mensaje es «usuario o contraseña incorrectos», es autenticación: contraseña vencida, cuenta bloqueada, certificado vencido o la laptop con la hora mal. Si se conecta pero «no le abre nada», es autorización: entró a la red equivocada o su grupo no tiene permiso para ese sistema. Si la queja llega días después («¿quién estaba conectado anoche en el tercer piso?»), es contabilidad, y la respuesta está en los registros del servidor, no en el punto de acceso.</p></div><div class="prose"><p>La idea con la que cierra este capítulo es la que se repite en todos los que siguen: <b>toda red con puerta responde las mismas tres preguntas; los protocolos cambian, las preguntas no.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia hay entre autenticar y autorizar?</summary><p>Autenticar es comprobar que alguien es quien dice ser, y la respuesta es sí o no. Autorizar es decidir qué puede hacer una vez que se sabe quién es, y la respuesta es una lista de permisos.</p></details><details><summary>Andrés se conecta al Wi-Fi de la sede, pero no puede abrir el sistema de ventas. ¿Cuál de las tres preguntas falló, probablemente?</summary><p>La autorización: la red ya sabe quién es (si no, no se habría conectado), pero lo puso en una red o con permisos que no alcanzan ese sistema.</p></details><details><summary>¿Cuáles son los cuatro actores de una conversación AAA y qué hace el NAS?</summary><p>El usuario o su equipo, el equipo que controla la puerta (NAS), el servidor AAA y el directorio. El NAS tiene al usuario enfrente, le pregunta al servidor qué hacer y aplica la respuesta, pero no decide solo.</p></details><details><summary>¿Por qué el usuario no habla directamente con el servidor AAA?</summary><p>Porque el servidor queda en una red protegida a la que el usuario no llega, y porque así cualquier equipo de red que hable el protocolo puede usar el mismo servidor. El NAS es el intermediario.</p></details><details><summary>Nombra dos ventajas de centralizar la autenticación de los 150 equipos del NOC y el precio que se paga.</summary><p>Ventajas: una identidad por persona en lugar de una cuenta compartida, un solo lugar para dar de baja, una sola política y un solo registro de quién hizo qué. El precio: si el servidor no responde, nadie entra; por eso se duplica y cada equipo guarda una cuenta local de emergencia.</p></details><details><summary>¿Por qué RADIUS lleva «<i>Dial-In</i>» en el nombre?</summary><p>Porque nació a comienzos de los noventa para los bancos de módems de los proveedores, a los que los usuarios llamaban por teléfono.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el principio de mínimo privilegio y cómo se relaciona con la autorización?<small>Pista: busca «principle of least privilege».</small></li><li>¿Cómo funcionaba una conexión por módem telefónico y qué velocidad alcanzaba un módem V.90?<small>Pista: busca «módem V.90 56 kbps».</small></li><li>¿Qué diferencia hay entre los modos <i>Personal</i> y <i>Enterprise</i> de WPA2 en cómo se genera la clave que cifra el Wi-Fi?<small>Pista: busca «WPA2-PSK vs WPA2-Enterprise PMK».</small></li><li>¿Qué es el IETF, cómo se aprueba una RFC y qué diferencia hay entre una RFC «estándar» y una «informativa»?<small>Pista: busca «IETF standards track informational RFC».</small></li><li>¿Qué es un sistema de gestión de identidades (IAM) y en qué se diferencia de un servidor AAA de red?<small>Pista: busca «identity and access management vs AAA».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://aaramirez.github.io/telco/20-aaa-y-radius.html" target="_blank" rel="noopener">AAA y RADIUS, capítulo 20 de Cómo funciona un telco <small>lectura</small></a><a class="vid" href="https://aaramirez.github.io/bng/05-radius.html" target="_blank" rel="noopener">BNG, capítulo «RADIUS a fondo»: las tres preguntas en la banda ancha <small>lectura</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865: Remote Authentication Dial In User Service (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2866" target="_blank" rel="noopener">RFC 2866: RADIUS Accounting (inglés) <small>norma</small></a><a class="vid" href="https://aaramirez.github.io/arquitectura-de-sistemas-telco/temario.html" target="_blank" rel="noopener">Arquitectura de los sistemas de un telco: dónde vive el sistema RADIUS en el mapa <small>curso</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const N={au:'autenticación',az:'autorización',co:'contabilidad'};
+  const S=[
+    ['Andrés escribe su usuario y su contraseña para entrar al Wi-Fi de la sede.','au','Presenta una identidad y una credencial: la pregunta es «¿eres quien dices ser?».'],
+    ['El servidor decide que la laptop de Andrés entra a la red de ventas y no a la del NOC.','az','Ya se sabe quién es; lo que se decide es adónde puede ir.'],
+    ['El punto de acceso anota que la laptop de Andrés estuvo conectada 3 h 20 min y pasó 1,8 GB.','co','Es un registro de lo que pasó, con tiempo y bytes: no impide ni permite nada.'],
+    ['Daniela intenta borrar la configuración de un router y el router le responde que no tiene permiso.','az','Daniela ya entró al router (está autenticada); lo que se le niega es una acción.'],
+    ['El servidor de consolas guarda que Daniela escribió un comando en AGR-NORTE-1 a las 6:41.','co','Quién, qué, dónde y a qué hora: es la huella para auditar.'],
+    ['Jorge escribe el código de seis dígitos que le muestra su teléfono para abrir la VPN.','au','Es un segundo factor: otra prueba de que la identidad es suya.'],
+    ['La VPN de Jorge le deja llegar al sistema de órdenes de trabajo, pero no al de facturación.','az','Una vez dentro, la respuesta del servidor dice qué redes alcanza.'],
+    ['Auditoría pide cuántos megabytes pasó la VPN de Jorge el martes y desde qué dirección entró.','co','Son datos de uso que se guardaron mientras duró la sesión.'],
+    ['La laptop de Graciela presenta su certificado digital al conectarse al Wi-Fi de la sede.','au','El certificado es la credencial: prueba la identidad sin escribir contraseña.'],
+    ['Un invitado se conecta y su acceso vence solo a las 18:00.','az','El límite de tiempo es un permiso que viene en la respuesta (un atributo).'],
+    ['Irene busca quién estaba conectado en el tercer piso a las 3 de la mañana.','co','La respuesta está en los registros de inicio y fin de cada conexión.'],
+    ['El punto de Wi-Fi de una plaza comprueba con el proveedor de un visitante extranjero que su identidad es válida.','au','El visitante prueba quién es ante su propio proveedor, aunque esté lejos.'],
+    ['El servidor rechaza a una persona que dejó la empresa ayer, aunque escribió bien su contraseña.','au','Su cuenta está desactivada en el directorio: ya no puede probar una identidad válida.'],
+    ['Rodrigo puede cambiar rutas en los routers; un técnico de campo solo puede mirarlas.','az','Misma puerta, permisos distintos según quién es: eso es autorizar.'],
+    ['Un cliente móvil prepago usa 1 GB y el sistema lo descuenta de su saldo.','co','Contar el consumo, aquí para cobrar: la contabilidad que sí es dinero.']
+  ];
+  let orden=[...S.keys()], resp={};
+  function pintar(){
+    const L=$('#a1a-lista');L.innerHTML='';
+    orden.forEach((k,i)=>{
+      const [t,c,e]=S[k];const li=document.createElement('li');li.className='a1a-it';
+      const r=resp[k];
+      if(r)li.classList.add(r===c?'bien':'mal');
+      li.innerHTML='<p class="a1a-q"><span>'+String(i+1).padStart(2,'0')+'</span>'+t+'</p><div class="a1a-ops" role="group" aria-label="Situación '+(i+1)+'">'+
+        ['au','az','co'].map(o=>'<button type="button" class="'+o+'" data-k="'+k+'" data-o="'+o+'" aria-pressed="'+(r===o)+'">'+N[o][0].toUpperCase()+N[o].slice(1)+'</button>').join('')+'</div>'+
+        '<p class="a1a-ex">'+(r?(r===c?'Bien: ':'Es <b>'+N[c]+'</b>. ')+e:'')+'</p>';
+      L.appendChild(li);
+    });
+    resumen();
+  }
+  function resumen(){
+    const cuenta={au:0,az:0,co:0};let bien=0,hechas=0;const conf={};
+    Object.keys(resp).forEach(k=>{const c=S[k][1],r=resp[k];cuenta[r]++;hechas++;if(r===c)bien++;else{const kk=N[c]+' como '+N[r];conf[kk]=(conf[kk]||0)+1;}});
+    ['au','az','co'].forEach(o=>{$('#a1a-n'+o).textContent=cuenta[o];$('#a1a-p'+o).style.width=(cuenta[o]/5*100)+'%';});
+    let h='<span class="big">'+hechas+' de 15 clasificadas · '+bien+' bien</span>';
+    if(hechas===0)h+='<span>Elige una de las tres preguntas para cada situación. Cada columna de arriba debería llegar a 5.</span>';
+    const cs=Object.keys(conf);
+    if(cs.length)h+='<span class="warn">Confundiste: '+cs.map(c=>c+' ('+conf[c]+')').join('; ')+'.</span>';
+    if(hechas===15&&bien===15)h+='<span class="ok">Las quince bien. La pista que más sirve: si la situación dice sí o no a una identidad, es autenticación; si reparte permisos, autorización; si deja un registro, contabilidad.</span>';
+    else if(hechas===15)h+='<span>Pista para las que fallaste: ¿la situación prueba una identidad, decide un permiso o deja un registro?</span>';
+    $('#a1a-out').innerHTML=h;
+  }
+  $('#a1a-lista').addEventListener('click',ev=>{const b=ev.target.closest('button[data-k]');if(!b)return;resp[b.dataset.k]=b.dataset.o;
+    const y=window.scrollY;pintar();window.scrollTo(0,y);
+    const nb=$('#a1a-lista').querySelector('button[data-k="'+b.dataset.k+'"][data-o="'+b.dataset.o+'"]');if(nb)nb.focus({preventScroll:true});});
+  $('#a1a-mezclar').addEventListener('click',()=>{resp={};for(let i=orden.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[orden[i],orden[j]]=[orden[j],orden[i]];}pintar();});
+  $('#a1a-ver').addEventListener('click',()=>{S.forEach((s,k)=>{resp[k]=s[1];});pintar();});
+  pintar();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const P={
+    wifi:{u:'Laptop o teléfono',uS:'del empleado',nas:'Punto de acceso',nasS:'segundo piso',srv:'aaa-1',ip:'10.10.40.11',srvS:'respaldo: aaa-2',dir:'Directorio',dirS:'de la sede (Graciela)',
+      p1:'802.1X + EAP',p2:'RADIUS · UDP 1812 y 1813',p3:'LDAP',cap:'capítulos 8 a 10',
+      resp:'la red (VLAN) de su área y el tiempo de sesión',reg:'inicio, avance y fin de la conexión, con bytes, el punto de acceso y la dirección física del equipo',
+      cae:'el punto de acceso prueba con aaa-2; si tampoco responde, nadie nuevo entra, aunque los que ya estaban conectados siguen',
+      qs:[['Andrés, de ventas, con su laptop',1,'entra a la red de ventas'],['Un visitante que conoce el nombre del Wi-Fi pero no tiene cuenta',0,'rechazado: no hay identidad en el directorio. Le toca la red de invitados, que es otra puerta']]},
+    cons:{u:'Consola SSH',uS:'en su computadora',nas:'AGR-NORTE-1',nasS:'uno de unos 150',srv:'tacacs-1',ip:'10.10.40.21',srvS:'respaldo: tacacs-2',dir:'Directorio',dirS:'grupos del NOC',
+      p1:'SSH · TCP 22',p2:'TACACS+ · TCP 49',p3:'LDAP',cap:'capítulo 12',
+      resp:'qué comandos puede escribir, uno por uno',reg:'cada comando, con la persona, el equipo y la hora',
+      cae:'tras unos segundos el router prueba tacacs-2; si ninguno responde, solo entra la cuenta local de emergencia, guardada bajo llave',
+      qs:[['Daniela, operadora del NOC',1,'entra y puede ver y cambiar lo que su perfil permite'],['Andrés, de ventas, que conoce la dirección del router',0,'rechazado: su grupo no tiene permiso de administrar equipos, y el intento queda registrado']]},
+    vpn:{u:'Laptop',uS:'en la calle',nas:'Concentrador VPN',nasS:'borde de la red',srv:'aaa-2',ip:'10.10.40.12',srvS:'respaldo: aaa-1',dir:'Directorio',dirS:'y el 2.º factor',
+      p1:'IKEv2 o TLS por Internet',p2:'RADIUS · UDP 1812 y 1813',p3:'LDAP y el servicio del 2.º factor',cap:'capítulo 14',
+      resp:'qué redes internas alcanza (órdenes de trabajo, inventario)',reg:'inicio y fin del túnel, bytes y la dirección desde donde entró',
+      cae:'el concentrador prueba con aaa-1; si el segundo factor tarda más que su paciencia, el intento se pierde aunque la contraseña sea correcta',
+      qs:[['Jorge, técnico de campo, con su código del teléfono',1,'entra y alcanza el sistema de órdenes de trabajo'],['La cuenta de un técnico que dejó la empresa ayer',0,'rechazado: Graciela desactivó la cuenta en el directorio y eso alcanzó para cerrar todas las puertas']]},
+    plaza:{u:'Teléfono',uS:'de un visitante',nas:'Punto de Wi-Fi',nasS:'plaza de la ciudad',srv:'aaa-1 → proxies',ip:'10.10.40.11 y la cadena de proxies',srvS:'a otra organización',dir:'Su proveedor',dirS:'quizás en otro país',
+      p1:'802.1X + EAP (Passpoint)',p2:'RADIUS y RadSec · TLS, TCP 2083',p3:'lo decide su proveedor',cap:'capítulos 7 y 11',
+      resp:'acceso a Internet, sin entrar a la red de Fibra Ejemplo',reg:'una sesión con identidad anónima: Fibra Ejemplo no conoce el nombre real',
+      cae:'si el proveedor del visitante no responde, ese visitante no se conecta; los de otros proveedores sí',
+      qs:[['Una visitante cuyo proveedor está en la federación',1,'se conecta sola, sin escribir nada'],['Un teléfono cuyo proveedor no está en la federación',0,'no se conecta: el punto de acceso ni siquiera tiene a quién preguntar']]},
+    movil:{u:'Teléfono',uS:'con su SIM',nas:'Núcleo móvil',nasS:'operador anfitrión',srv:'Diameter',ip:'servidores de suscriptores y de cobro',srvS:'suscriptores y cobro',dir:'Suscriptores',dirS:'clave en la SIM',
+      p1:'la SIM y la red móvil',p2:'Diameter · TCP o SCTP 3868',p3:'interna',cap:'capítulo 13',
+      resp:'la sesión de datos y su política (velocidad, cuota)',reg:'el consumo, en tiempo real, para descontar del saldo',
+      cae:'Diameter mantiene conexiones vigiladas entre pares; si un servidor cae, el par lo nota y usa otro',
+      qs:[['Un cliente móvil de Fibra Ejemplo con saldo',1,'navega; cada tanto el núcleo pide más cuota'],['El mismo cliente con el saldo agotado',0,'se autentica bien, pero la autorización cambia: sin datos hasta que recargue']]},
+    bng:{u:'ONT',uS:'de la casa 14',nas:'BNG-NORTE-1',nasS:'central Norte',srv:'radius-1',ip:'radius-1, de Ramiro',srvS:'respaldo: radius-2',dir:'Suscriptores',dirS:'ficha de cada línea',
+      p1:'DHCP con opción 82 (IPoE)',p2:'RADIUS · UDP 1812 y 1813',p3:'base de datos',cap:'curso «BNG»',gris:1,
+      resp:'el plan PLAN-200 y el pool de direcciones',reg:'avisos de consumo cada quince minutos',
+      cae:'el BNG prueba radius-2; si ninguno responde, las casas que se reconectan quedan sin sesión',
+      qs:[['Elena Paredes, clienta al día',1,'abre su sesión con PLAN-200'],['Una línea que no es de nadie',0,'rechazada: la línea no está en la base']]}
+  };
+  function opciones(){const p=P[$('#a1b-p').value];$('#a1b-q').innerHTML=p.qs.map((q,i)=>'<option value="'+i+'">'+q[0]+'</option>').join('');}
+  function caja(x,y,w,cl,t,s){return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="58" rx="10" class="a1b-caja '+cl+'"/><text x="'+(x+w/2)+'" y="'+(y+24)+'" text-anchor="middle" class="a1b-t">'+t+'</text><text x="'+(x+w/2)+'" y="'+(y+43)+'" text-anchor="middle" class="a1b-s">'+s+'</text>';}
+  function tramo(x1,x2,y,cl,k,lbl,n){const m=(x1+x2)/2;return '<line x1="'+x1+'" y1="'+y+'" x2="'+x2+'" y2="'+y+'" class="a1b-ln '+cl+'"/><text x="'+m+'" y="'+(y-30)+'" text-anchor="middle" class="'+k+'">'+n+'</text>';}
+  function calc(){
+    const pk=$('#a1b-p').value,p=P[pk],q=p.qs[+$('#a1b-q').value]||p.qs[0],ok=q[1]===1;
+    let h='<g'+(p.gris?' class="a1b-gris"':'')+'>';
+    h+=caja(4,40,164,'',p.u,p.uS);
+    h+=caja(200,40,164,'nas',p.nas,p.nasS);
+    h+=caja(396,40,164,'srv',p.srv,p.srvS);
+    h+=caja(592,40,164,'dir',p.dir,p.dirS);
+    h+=tramo(168,200,69,'p1','a1b-k1','','①');
+    h+=tramo(364,396,69,'p2','a1b-k2','','②');
+    h+=tramo(560,592,69,'p3','a1b-k3','','③');
+    h+='</g>';
+    // etiquetas de protocolo en filas propias para que no se encimen
+    h+='<text x="8" y="126" class="a1b-k1">① usuario ↔ puerta: '+p.p1+'</text>';
+    h+='<text x="8" y="146" class="a1b-k2">② puerta ↔ servidor: '+p.p2+'</text>';
+    h+='<text x="8" y="166" class="a1b-k3">③ servidor ↔ identidades: '+p.p3+'</text>';
+    h+='<text x="8" y="22" class="a1b-s">Quién pregunta a quién · '+p.cap+'</text>';
+    // resultado
+    h+='<rect x="8" y="184" width="744" height="38" rx="8" class="'+(ok?'a1b-ok':'a1b-no')+'"/><text x="20" y="208" class="a1b-res">'+(ok?'✓ Aceptado: ':'✗ ')+(q[2].length>66?q[2].slice(0,q[2].lastIndexOf(' ',64))+'…':q[2])+'</text>';
+    h+='<rect x="8" y="232" width="744" height="58" rx="8" class="a1b-reg"/><text x="20" y="254" class="a1b-t">Registro que queda en '+p.srv.split(' ')[0]+'</text><text x="20" y="274" class="a1b-s">'+p.reg.slice(0,96)+(p.reg.length>96?'…':'')+'</text>';
+    $('#a1b-svg').innerHTML=h;
+    $('#a1b-out').innerHTML=
+      '<span class="big">'+q[0]+' → '+(ok?'entra':'no entra')+'</span>'+
+      '<span><b>Quién pregunta:</b> '+p.nas+' ('+p.nasS+'). <b>A quién:</b> '+p.srv+' ('+p.ip+'; '+p.srvS+'). <b>Con qué:</b> '+p.p2+'.</span>'+
+      '<span><b>Dónde vive la respuesta:</b> '+p.dir+', '+p.dirS+'. <b>Qué autoriza:</b> '+p.resp+'.</span>'+
+      '<span><b>Resultado:</b> '+q[2]+'.</span>'+
+      '<span><b>Si el servidor no responde:</b> '+p.cae+'.</span>'+
+      (p.gris?'<span class="warn">Esta puerta no es de este curso: es la de los clientes, con otros servidores y otro equipo. Mírala para comparar: las tres preguntas son las mismas.</span>':'');
+  }
+  $('#a1b-p').addEventListener('change',()=>{opciones();calc();});
+  $('#a1b-q').addEventListener('change',calc);
+  opciones();calc();
+})();
+</script>
+</body>
+</html>

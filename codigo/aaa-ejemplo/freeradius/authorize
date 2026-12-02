@@ -1,0 +1,28 @@
+# FreeRADIUS 3.2, módulo «files»: /etc/freeradius/3.0/mods-config/files/authorize
+# (se agrega al PRINCIPIO del archivo). Usuarios y contraseñas de LABORATORIO.
+# Cleartext-Password permite PAP, CHAP y MS-CHAPv2 (el dilema del capítulo 02).
+
+graciela	Cleartext-Password := "graciela-lab-2026"
+		Tunnel-Type = VLAN,
+		Tunnel-Medium-Type = IEEE-802,
+		Tunnel-Private-Group-Id = "130",
+		Filter-Id = "ti-completo",
+		Session-Timeout = 28800
+
+mariela	Cleartext-Password := "mariela-lab-2026"
+		Tunnel-Type = VLAN,
+		Tunnel-Medium-Type = IEEE-802,
+		Tunnel-Private-Group-Id = "110",
+		Filter-Id = "empleados-basico"
+
+# El hash NT de Beatriz (como en Active Directory): sirve para PAP y MS-CHAPv2, no para CHAP
+beatriz	NT-Password := 0x7a59609a85c59c24e53f7641bdc594fd
+		Tunnel-Type = VLAN,
+		Tunnel-Medium-Type = IEEE-802,
+		Tunnel-Private-Group-Id = "120"
+
+# MAB: la impresora del piso 3 entra por su MAC (y solo desde el switch SW-SEDE-3)
+a0-b1-c2-d3-e4-f5	Cleartext-Password := "a0-b1-c2-d3-e4-f5", NAS-Identifier == "SW-SEDE-3"
+		Tunnel-Type = VLAN,
+		Tunnel-Medium-Type = IEEE-802,
+		Tunnel-Private-Group-Id = "140"

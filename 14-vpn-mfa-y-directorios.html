@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VPN, MFA y directorios · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="vpn-mfa-y-directorios">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 14 DE 16</span><h1>VPN, segundo factor y directorios: lo que está detrás del servidor AAA</h1><p class="lede">El servidor AAA casi nunca trabaja solo. Detrás de la VPN de los técnicos hay un servidor RADIUS que le pregunta al directorio quién es cada uno y a qué grupos pertenece, y a un servicio de segundo factor si de verdad es él. Este capítulo sigue ese pedido de punta a punta, mira por qué una notificación lenta puede dejar a alguien afuera y explica cómo los grupos del directorio se convierten en permisos.</p></header>
+<section><div class="prose"><p>Martes, 7:50, en una esquina de Las Acacias. Jorge, técnico de campo de Fibra Ejemplo, tiene que revisar la configuración de una caja antes de abrirla, y para eso necesita entrar a la red de gestión desde su laptop. Abre la VPN, escribe su usuario y su contraseña, y espera la notificación en el teléfono para aprobar la entrada. El teléfono tiene poca señal. La notificación llega a los veinte segundos; Jorge la aprueba. La VPN ya le había dicho «autenticación fallida». Lo intenta otra vez y le llegan dos notificaciones juntas.</p><p>No es un error de Jorge ni de un solo sistema. Entre su laptop y el «sí» hay cuatro piezas en cadena: el concentrador de VPN, el servidor RADIUS, el directorio y el servicio de segundo factor, cada una con su propio reloj. Este capítulo recorre esa cadena y cómo los grupos del directorio se vuelven permisos.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la recepción de un edificio de oficinas. El guardia de la puerta (el concentrador de VPN) no conoce a nadie: llama por el interno a la recepción (el servidor AAA). La recepción tampoco guarda la lista del personal: la consulta en el registro de Recursos Humanos (el directorio), que dice si la persona trabaja ahí y en qué área. Para las áreas sensibles, la recepción además llama al celular de la persona y le pide que confirme que es ella (el segundo factor). Si esa llamada tarda demasiado, el guardia se cansa de esperar en el interno y cuelga, aunque al final la persona haya dicho que sí.</p></div></section>
+<section><h2>La VPN de los técnicos: IKEv2 con EAP, y la VPN sobre TLS</h2><div class="prose"><p>Una <b>VPN</b> (<i>Virtual Private Network</i>, red privada virtual) es un túnel cifrado que lleva a una computadora que está en la calle hasta adentro de la red de la empresa, como si estuviera enchufada en la oficina. La puerta de ese túnel es el <b>concentrador de VPN</b> (<i>VPN concentrator</i>), el equipo que recibe los túneles de todos. Fibra Ejemplo tiene dos, <code>VPN-1</code> y <code>VPN-2</code>. Para el servidor AAA, el concentrador es un equipo de red más, un cliente RADIUS como un punto de acceso o un switch: pregunta por cada persona que quiere entrar y obedece la respuesta.</p><p>Hay dos familias de VPN, y las dos le preguntan a RADIUS, cada una a su manera.</p><h3>IPsec con IKEv2: el túnel que lleva EAP adentro</h3><p><b>IPsec</b> (<i>Internet Protocol Security</i>, seguridad del protocolo de Internet) cifra los paquetes en la capa de red. Antes de cifrar, las dos puntas tienen que ponerse de acuerdo en las claves y comprobar quién es quién; eso lo hace <b>IKEv2</b> (<i>Internet Key Exchange version 2</i>, intercambio de claves de Internet, versión 2), que define la <b><a href="https://www.rfc-editor.org/rfc/rfc7296" target="_blank" rel="noopener">RFC 7296</a></b>. IKEv2 sabe autenticar con certificados en los dos lados, pero para las personas tiene una opción mejor: llevar <b>EAP</b> adentro, el mismo sobre del capítulo <a href="08-eap.html">EAP</a>. Así el concentrador no necesita entender el método: mete los mensajes EAP del usuario en RADIUS y se los pasa a <code>aaa-1</code>, como hace un punto de acceso con 802.1X.</p><p>La conversación tiene dos tramos y dos protocolos:</p><ol class="steps"><li><span><b>IKE_SA_INIT.</b> La laptop y el concentrador intercambian números y acuerdan una clave para cifrar el resto de la conversación. Todavía nadie sabe quién es el otro.</span></li><li><span><b>IKE_AUTH, primera parte.</b> El concentrador se identifica con su certificado, que la laptop comprueba (es el mismo cuidado que el capítulo <a href="09-metodos-con-tunel.html">EAP-TLS, PEAP y EAP-TTLS</a> exige con el certificado del servidor). La laptop no manda su propia prueba: dice «quiero usar EAP» y presenta una identidad.</span></li><li><span><b>EAP por RADIUS.</b> Desde aquí, cada mensaje EAP de la laptop viaja dentro de IKEv2 hasta el concentrador, y del concentrador a <code>aaa-1</code> dentro de un Access-Request con <code>EAP-Message</code>. Las respuestas vuelven en Access-Challenge. Puede ser EAP-TLS con el certificado de la laptop o un método con contraseña.</span></li><li><span><b>Access-Accept.</b> Al terminar, <code>aaa-1</code> manda el Access-Accept con los permisos y la clave que dejó EAP (la MSK). El concentrador y la laptop usan esa clave para la última prueba de IKE_AUTH: así cada uno demuestra que el otro participó de la misma autenticación.</span></li></ol></div><figure class="fig fig-flujo" id="14-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 734" style="min-width:760px" role="img" aria-label="Flujo de una VPN IKEv2 con EAP y RADIUS: la laptop de Jorge y VPN-1 hacen IKE_SA_INIT y acuerdan una clave; en IKE_AUTH la laptop pide EAP y el concentrador muestra su certificado; los mensajes EAP viajan dentro de IKEv2 hacia la laptop y dentro de RADIUS hacia aaa-1; aaa-1 consulta al directorio si Jorge está activo y en qué grupos; aaa-1 manda Access-Accept con la clave MSK y los permisos; la última prueba de IKE_AUTH se firma con esa clave y el túnel queda abierto.">
+  <defs>
+    <marker id="r141-fl-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+    <marker id="r141-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="r141-fl-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+  </defs>
+  <line x1="760" y1="68" x2="760" y2="672" class="vida"/>
+  <line x1="543" y1="68" x2="543" y2="672" class="vida"/>
+  <line x1="327" y1="68" x2="327" y2="672" class="vida"/>
+  <line x1="110" y1="68" x2="110" y2="672" class="vida"/>
+  <rect x="10" y="14" width="200" height="54" rx="10" class="caja"/>
+  <text x="110" y="37" text-anchor="middle" class="t t-b">Laptop de Jorge</text>
+  <text x="110" y="56" text-anchor="middle" class="t t-m">en la calle</text>
+  <rect x="227" y="14" width="200" height="54" rx="10" class="c-tra"/>
+  <text x="327" y="37" text-anchor="middle" class="t t-b">VPN-1</text>
+  <text x="327" y="56" text-anchor="middle" class="t">concentrador</text>
+  <rect x="443" y="14" width="200" height="54" rx="10" class="c-apl"/>
+  <text x="543" y="37" text-anchor="middle" class="t t-b">aaa-1</text>
+  <text x="543" y="56" text-anchor="middle" class="t">servidor RADIUS</text>
+  <rect x="660" y="14" width="200" height="54" rx="10" class="c-red"/>
+  <text x="760" y="37" text-anchor="middle" class="t t-b">Directorio</text>
+  <text x="760" y="56" text-anchor="middle" class="t">de Graciela</text>
+  <line x1="112" y1="102" x2="325" y2="102" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#r141-fl-tra)"/>
+  <text x="122" y="94" text-anchor="start" class="t">① <tspan class="t-mono t-b">IKE_SA_INIT</tspan> · propuestas y números</text>
+  <line x1="325" y1="144" x2="112" y2="144" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#r141-fl-tra)"/>
+  <text x="315" y="136" text-anchor="end" class="t">② <tspan class="t-mono t-b">IKE_SA_INIT</tspan> · clave acordada</text>
+  <line x1="112" y1="186" x2="325" y2="186" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#r141-fl-tra)"/>
+  <text x="122" y="178" text-anchor="start" class="t">③ <tspan class="t-mono t-b">IKE_AUTH</tspan> · identidad, «quiero EAP»</text>
+  <line x1="325" y1="228" x2="112" y2="228" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#r141-fl-tra)"/>
+  <text x="315" y="220" text-anchor="end" class="t">④ certificado del concentrador</text>
+  <line x1="329" y1="270" x2="541" y2="270" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r141-fl-apl)"/>
+  <text x="339" y="262" text-anchor="start" class="t">④ <tspan class="t-mono t-b">Access-Request</tspan> + EAP-Message</text>
+  <line x1="541" y1="312" x2="329" y2="312" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r141-fl-apl)"/>
+  <text x="531" y="304" text-anchor="end" class="t">⑤ <tspan class="t-mono t-b">Access-Challenge</tspan> · método EAP</text>
+  <line x1="325" y1="354" x2="112" y2="354" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#r141-fl-tra)"/>
+  <text x="315" y="346" text-anchor="end" class="t">⑤ EAP dentro de IKE_AUTH</text>
+  <text x="435" y="388" text-anchor="middle" class="t t-m">⑥ … rondas del método: IKEv2 a la izquierda, RADIUS a la derecha …</text>
+  <line x1="545" y1="430" x2="758" y2="430" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r141-fl-red)"/>
+  <text x="555" y="422" text-anchor="start" class="t">⑦ <tspan class="t-mono t-b">LDAP</tspan> · ¿activo? ¿grupos?</text>
+  <line x1="758" y1="472" x2="545" y2="472" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r141-fl-red)"/>
+  <text x="748" y="464" text-anchor="end" class="t">grupo tecnicos</text>
+  <line x1="541" y1="514" x2="329" y2="514" class="ln s-apl" style="stroke-width:2.8" marker-end="url(#r141-fl-apl)"/>
+  <text x="531" y="506" text-anchor="end" class="t">⑧ <tspan class="t-mono t-b">Access-Accept</tspan> · MSK y permisos</text>
+  <line x1="325" y1="556" x2="112" y2="556" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#r141-fl-tra)"/>
+  <text x="315" y="548" text-anchor="end" class="t">EAP-Success</text>
+  <line x1="112" y1="598" x2="325" y2="598" class="ln s-tra" style="stroke-width:2.2" marker-end="url(#r141-fl-tra)"/>
+  <text x="122" y="590" text-anchor="start" class="t">⑨ <tspan class="t-mono t-b">IKE_AUTH</tspan> · prueba firmada con la MSK</text>
+  <line x1="325" y1="640" x2="112" y2="640" class="ln s-tra" style="stroke-width:2.8" marker-end="url(#r141-fl-tra)"/>
+  <text x="315" y="632" text-anchor="end" class="t">túnel abierto · dirección interna</text>
+  <path d="M800 86v64" class="ln s-tra" style="stroke-width:3"/>
+  <text x="812" y="114" class="t t-b k-tra">ACORDAR CLAVE</text>
+  <text x="812" y="132" class="t t-m">sin saber quién es</text>
+  <path d="M800 170v230" class="ln s-apl" style="stroke-width:3"/>
+  <text x="812" y="281" class="t t-b k-apl">EAP</text>
+  <text x="812" y="299" class="t t-m">IKEv2 ↔ RADIUS</text>
+  <path d="M800 414v64" class="ln s-red" style="stroke-width:3"/>
+  <text x="812" y="450" class="t t-b k-red">DIRECTORIO</text>
+  <path d="M800 498v148" class="ln s-tra" style="stroke-width:3"/>
+  <text x="812" y="568" class="t t-b k-tra">ABRIR</text>
+  <text x="812" y="586" class="t t-m">la MSK prueba</text>
+  <text x="812" y="602" class="t t-m">que fue la misma</text>
+  <rect x="30" y="688" width="900" height="34" rx="8" class="caja"/>
+  <text x="46" y="712" class="t"><tspan class="k-tra t-b">Violeta:</tspan> IKEv2 entre la laptop y el concentrador. <tspan class="k-apl t-b">Rosa:</tspan> RADIUS hacia aaa-1. <tspan class="k-red t-b">Azul:</tspan> LDAP hacia el directorio.</text>
+</svg></div><figcaption><b>Una VPN IKEv2 con EAP y RADIUS.</b> Cuatro participantes: la laptop de Jorge, <code>VPN-1</code>, <code>aaa-1</code> y el directorio; el tiempo corre hacia abajo. ① y ② son IKE_SA_INIT: las dos puntas acuerdan una clave, sin saber todavía quién es el otro. ③ La laptop pide entrar con EAP y presenta su identidad; ④ el concentrador responde con su certificado y la pasa a RADIUS. ⑤ <code>aaa-1</code> contesta con un Access-Challenge que trae el método EAP. ⑥ Siguen las rondas del método, cada una dentro de IKEv2 hacia la laptop y dentro de RADIUS hacia el servidor. ⑦ <code>aaa-1</code> consulta el directorio: ¿la persona existe, está activa y en qué grupos está? ⑧ Access-Accept con la clave de EAP y los permisos. ⑨ La última prueba de IKE_AUTH, firmada con esa clave, y el túnel queda abierto. A la izquierda, en violeta, lo que viaja en IKEv2; a la derecha, en rosa, lo que viaja en RADIUS.</figcaption></figure><div class="prose"><h3>La VPN sobre TLS: usuario, contraseña y RADIUS detrás</h3><p>La otra familia usa <b>TLS</b> (<i>Transport Layer Security</i>, seguridad de la capa de transporte), el mismo cifrado que protege las páginas web. Es la que muchos llaman «VPN SSL»: un cliente en la laptop, o a veces el navegador, abre una conexión cifrada con el concentrador y el túnel viaja por ella. Ejemplos del mercado son OpenVPN, que es de código abierto, y los productos de los fabricantes de cortafuegos.</p><p>En estas VPN, lo más común es que el usuario escriba su usuario y su contraseña dentro de la conexión TLS ya cifrada, y que el concentrador se los pase a RADIUS en un Access-Request con <code>User-Password</code>, es decir, con <b>PAP</b> (<i>Password Authentication Protocol</i>, protocolo de autenticación por contraseña). Suena peor de lo que es: hasta el concentrador va dentro de TLS, y de ahí a <code>aaa-1</code>, por la red de gestión, oculta con el secreto y con <code>Message-Authenticator</code> exigido o dentro de RadSec (capítulos <a href="05-el-secreto-compartido.html">El secreto compartido y sus grietas</a> y <a href="07-proxies-realms-y-radsec.html">Proxies, realms y RadSec</a>). A cambio, PAP permite que <code>aaa-1</code> compruebe la contraseña en el directorio sin guardarla.</p></div></section>
+<section><h2>El segundo factor por RADIUS: un código o una aprobación</h2><div class="prose"><p>Una contraseña se puede adivinar, robar con un correo falso o reutilizar de otra filtración. Por eso la VPN de Fibra Ejemplo pide un <b>segundo factor</b> (<i>second factor</i>), algo que la persona tiene, además de lo que sabe: el teléfono. Al conjunto se le dice <b>MFA</b> (<i>Multi-Factor Authentication</i>, autenticación de varios factores). El capítulo <a href="02-probar-quien-eres.html">Probar quién eres</a> explica los factores; aquí interesa cómo se agrega uno sin cambiar el concentrador, que solo sabe hablar RADIUS.</p><p>Hay dos maneras, y las dos usan piezas de RADIUS que ya conoces.</p><p><b>Con un código y Access-Challenge.</b> El servidor comprueba la contraseña y, en lugar de aceptar, contesta un <b>Access-Challenge</b> con un <code>Reply-Message</code> («Escribe el código de tu aplicación») y un atributo <code>State</code>, una ficha que identifica esta conversación. El concentrador le muestra el mensaje a Jorge, que escribe los seis dígitos que ve en su teléfono. El concentrador manda un segundo Access-Request con el código en <code>User-Password</code> y el mismo <code>State</code>. Con eso el servidor sabe que es la segunda vuelta de la misma persona, comprueba el código y recién entonces acepta. Es la ronda extra que el capítulo <a href="03-el-paquete-radius.html">El paquete RADIUS</a> presentó con Access-Challenge.</p><p><b>Con una aprobación en el teléfono</b> (<i>push</i>). El servidor comprueba la contraseña, le pide al servicio de segundo factor que mande una notificación al teléfono de Jorge y <b>se queda esperando</b> sin contestar al concentrador hasta que Jorge toque «Aprobar» o «Rechazar». No hace falta ninguna ronda extra de RADIUS: para el concentrador es un pedido normal que tarda en contestarse. Ahí está su comodidad y su problema.</p></div><figure class="fig fig-flujo" id="14-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 710" style="min-width:760px" role="img" aria-label="Dos flujos de segundo factor por RADIUS. Con código: VPN-1 manda Access-Request con usuario y clave; aaa-1 comprueba la clave y contesta Access-Challenge con un mensaje y un State; Jorge escribe el código; VPN-1 manda un segundo Access-Request con el código y el mismo State; aaa-1 acepta. Con aprobación: VPN-1 manda Access-Request; aaa-1 le pide al servicio de segundo factor que notifique al teléfono y espera; Jorge aprueba; el servicio contesta aprobado; aaa-1 manda Access-Accept. A la derecha, el reloj del concentrador.">
+  <defs>
+    <marker id="r142-fl-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="r142-fl-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="r142-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <line x1="760" y1="68" x2="760" y2="628" class="vida"/>
+  <line x1="543" y1="68" x2="543" y2="628" class="vida"/>
+  <line x1="327" y1="68" x2="327" y2="628" class="vida"/>
+  <line x1="110" y1="68" x2="110" y2="628" class="vida"/>
+  <rect x="10" y="14" width="200" height="54" rx="10" class="caja"/>
+  <text x="110" y="37" text-anchor="middle" class="t t-b">Laptop de Jorge</text>
+  <rect x="227" y="14" width="200" height="54" rx="10" class="c-tra"/>
+  <text x="327" y="37" text-anchor="middle" class="t t-b">VPN-1</text>
+  <text x="327" y="56" text-anchor="middle" class="t">concentrador</text>
+  <rect x="443" y="14" width="200" height="54" rx="10" class="c-apl"/>
+  <text x="543" y="37" text-anchor="middle" class="t t-b">aaa-1</text>
+  <text x="543" y="56" text-anchor="middle" class="t">servidor RADIUS</text>
+  <rect x="660" y="14" width="200" height="54" rx="10" class="c-enl"/>
+  <text x="760" y="37" text-anchor="middle" class="t t-b">Segundo factor</text>
+  <text x="760" y="56" text-anchor="middle" class="t">servicio y teléfono</text>
+  <text x="435" y="94" text-anchor="middle" class="t t-m">CON CÓDIGO</text>
+  <line x1="329" y1="132" x2="541" y2="132" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r142-fl-apl)"/>
+  <text x="339" y="124" text-anchor="start" class="t">① <tspan class="t-mono t-b">Access-Request</tspan> · usuario y clave</text>
+  <rect x="551" y="152" width="196" height="28" rx="6" class="caja"/>
+  <text x="561" y="171" class="t">clave correcta (directorio)</text>
+  <line x1="541" y1="216" x2="329" y2="216" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r142-fl-apl)"/>
+  <text x="531" y="208" text-anchor="end" class="t">② <tspan class="t-mono t-b">Access-Challenge</tspan> · «Escribe el código» + State</text>
+  <line x1="325" y1="258" x2="112" y2="258" class="ln" style="stroke-width:2.2" marker-end="url(#r142-fl-muted)"/>
+  <text x="315" y="250" text-anchor="end" class="t">③ Jorge escribe 6 dígitos</text>
+  <line x1="329" y1="300" x2="541" y2="300" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r142-fl-apl)"/>
+  <text x="339" y="292" text-anchor="start" class="t">④ <tspan class="t-mono t-b">Access-Request</tspan> · código + mismo State</text>
+  <line x1="541" y1="342" x2="329" y2="342" class="ln s-apl" style="stroke-width:2.8" marker-end="url(#r142-fl-apl)"/>
+  <text x="531" y="334" text-anchor="end" class="t">⑤ <tspan class="t-mono t-b">Access-Accept</tspan></text>
+  <text x="435" y="390" text-anchor="middle" class="t t-m">CON APROBACIÓN EN EL TELÉFONO</text>
+  <line x1="329" y1="428" x2="541" y2="428" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r142-fl-apl)"/>
+  <text x="339" y="420" text-anchor="start" class="t">⑥ <tspan class="t-mono t-b">Access-Request</tspan> · usuario y clave</text>
+  <line x1="545" y1="470" x2="758" y2="470" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#r142-fl-enl)"/>
+  <text x="555" y="462" text-anchor="start" class="t">⑦ notifica y espera…</text>
+  <rect x="562" y="490" width="190" height="28" rx="6" class="caja"/>
+  <text x="572" y="509" class="t">⑧ Jorge toca «Aprobar»</text>
+  <line x1="758" y1="554" x2="545" y2="554" class="ln s-enl" style="stroke-width:2.2" marker-end="url(#r142-fl-enl)"/>
+  <text x="748" y="546" text-anchor="end" class="t">⑨ aprobado</text>
+  <line x1="541" y1="596" x2="329" y2="596" class="ln s-apl" style="stroke-width:2.8" marker-end="url(#r142-fl-apl)"/>
+  <text x="531" y="588" text-anchor="end" class="t">⑩ <tspan class="t-mono t-b">Access-Accept</tspan></text>
+  <path d="M800 116v104" class="ln s-tra" style="stroke-width:3"/>
+  <text x="812" y="164" class="t t-b k-tra">RELOJ DE VPN-1</text>
+  <text x="812" y="182" class="t t-m">pedido 1: menos de 1 s</text>
+  <path d="M800 284v62" class="ln s-tra" style="stroke-width:3"/>
+  <text x="812" y="311" class="t t-b k-tra">RELOJ DE VPN-1</text>
+  <text x="812" y="329" class="t t-m">pedido 2: menos de 1 s</text>
+  <path d="M800 412v188" class="ln s-warm" style="stroke-width:3"/>
+  <text x="812" y="502" class="t t-b k-warm">RELOJ DE VPN-1</text>
+  <text x="812" y="520" class="t t-m">un solo pedido dura</text>
+  <text x="812" y="536" class="t t-m">lo que tarde Jorge</text>
+  <rect x="30" y="644" width="900" height="54" rx="8" class="caja"/>
+  <text x="46" y="668" class="t">Con código, cada pedido se contesta enseguida y hay una ronda más (State une las dos vueltas).</text>
+  <text x="46" y="688" class="t">Con aprobación, hay un solo pedido que el servidor deja sin contestar: choca con el tiempo de espera del equipo.</text>
+</svg></div><figcaption><b>Dos formas de pedir el segundo factor por RADIUS.</b> Cuatro participantes: la laptop de Jorge, <code>VPN-1</code>, <code>aaa-1</code> y el servicio de segundo factor con el teléfono. Arriba, con código: ① Access-Request con usuario y contraseña; <code>aaa-1</code> comprueba la contraseña en el directorio; ② Access-Challenge con «Escribe el código» y un <code>State</code>; ③ Jorge escribe los seis dígitos; ④ segundo Access-Request con el código y el mismo <code>State</code>; ⑤ Access-Accept. Abajo, con aprobación: ⑥ Access-Request con usuario y contraseña; ⑦ <code>aaa-1</code> le pide al servicio que notifique al teléfono y espera; ⑧ Jorge aprueba; ⑨ el servicio contesta «aprobado» y ⑩ <code>aaa-1</code> manda el Access-Accept. A la derecha, una barra con el reloj del concentrador: en la forma con código cada pedido dura menos de un segundo; en la de aprobación, uno solo dura lo que tarde Jorge.</figcaption></figure></section>
+<section><h2>Tiempos de espera: cuando la notificación tarda más que la paciencia del equipo</h2><div class="prose"><p>Todo cliente RADIUS tiene un <b>tiempo de espera</b> (<i>timeout</i>): cuánto aguarda una respuesta antes de dar el pedido por perdido. Para un punto de acceso, unos pocos segundos tienen sentido, porque un servidor sano contesta en milisegundos y RADIUS va por UDP, donde los paquetes se pierden. Muchos equipos traen de fábrica entre 3 y 5 segundos, con 2 o 3 reintentos. Para una VPN con aprobación en el teléfono, ese valor es un desastre.</p><p>Mira lo que le pasó a Jorge a las 7:50, con <code>VPN-1</code> configurado en 5 segundos y 3 intentos en total:</p><ul><li>A los 0 segundos, <code>VPN-1</code> manda el pedido; <code>aaa-1</code> comprueba la contraseña y dispara la notificación.</li><li>A los 5 segundos, sin respuesta, <code>VPN-1</code> reenvía el mismo pedido. Si <code>aaa-1</code> no reconoce el duplicado, dispara <b>otra</b> notificación.</li><li>A los 10 segundos, el tercer intento.</li><li>A los 15 segundos, <code>VPN-1</code> se rinde y le muestra a Jorge «autenticación fallida».</li><li>A los 20 segundos llega la notificación al teléfono, que tenía poca señal. Jorge aprueba. <code>aaa-1</code> manda un Access-Accept que nadie espera.</li></ul><p>La notificación es la parte más lenta de toda la cadena, y la que más varía: depende de la señal del teléfono, de los servicios de notificaciones de los fabricantes de teléfonos y, sobre todo, de la persona, que puede tener el teléfono en el bolsillo. Las correcciones son conocidas, y conviene aplicarlas juntas:</p><ul><li><b>Subir el tiempo de espera del concentrador</b> a 30 o 60 segundos para ese servidor, con un solo intento o con reintentos que el servidor reconozca como duplicados. Los fabricantes de servicios de segundo factor lo indican en sus guías de integración.</li><li><b>Reconocer los duplicados en el servidor.</b> Un reenvío con el mismo identificador, el mismo autenticador y el mismo origen es el mismo pedido: no debe disparar otra notificación (capítulo <a href="03-el-paquete-radius.html">El paquete RADIUS</a>).</li><li><b>No poner un balanceador que mande cada reintento a un servidor distinto.</b> Si el reenvío cae en <code>aaa-2</code>, que no sabe nada del primero, la notificación se duplica sí o sí.</li><li><b>Ofrecer la alternativa del código.</b> Si la notificación no llega, Jorge puede escribir el código que su aplicación genera sin señal, con la forma de Access-Challenge.</li></ul><p>Las notificaciones duplicadas son, además, un riesgo. Un atacante con la contraseña de alguien puede intentar entrar una y otra vez hasta que la persona, cansada, apriete «Aprobar»: es la <b>fatiga de MFA</b> (<i>MFA fatigue</i>), detrás de intrusiones conocidas. Las defensas son limitar los intentos por persona y por hora, mostrar en la notificación desde dónde se intenta entrar y pedir que la persona escriba en el teléfono un número que aparece en la pantalla de la VPN (la <b>coincidencia de números</b>, <i>number matching</i>), algo que un atacante remoto no puede ver.</p></div><div class="lab" id="14-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Entra a la VPN</h3></div><p class="hint">Jorge abre la VPN desde la calle. Mueve el tiempo de espera y los reintentos de <code>VPN-1</code>, cuánto tarda el directorio y cuánto tarda la notificación en llegar y Jorge en aprobarla. Elige si <code>aaa-1</code> reconoce los duplicados. Mira el pedido viajar del concentrador a RADIUS, al directorio y al segundo factor, y descubre dónde se pierde el tiempo, cuántas notificaciones recibe Jorge y si al final entra.</p><style>
+[id="14-lab-1"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="14-lab-1"] .d14a-n{fill:var(--ink);font-size:13px;font-weight:700}
+[id="14-lab-1"] .d14a-s{fill:var(--muted);font-size:12px}
+[id="14-lab-1"] .d14a-eje{stroke:var(--line);stroke-width:1.2}
+[id="14-lab-1"] .d14a-int{fill:var(--c-tra-s);stroke:var(--c-tra);stroke-width:1.5}
+[id="14-lab-1"] .d14a-dir{fill:var(--c-red)}
+[id="14-lab-1"] .d14a-push{fill:var(--c-enl)}
+[id="14-lab-1"] .d14a-dup{fill:var(--warm)}
+[id="14-lab-1"] .d14a-acc{stroke:var(--good);stroke-width:3}
+[id="14-lab-1"] .d14a-fail{stroke:var(--warm);stroke-width:3;stroke-dasharray:5 4}
+[id="14-lab-1"] .d14a-ok{fill:var(--good);font-size:12px;font-weight:700}
+[id="14-lab-1"] .d14a-ko{fill:var(--warm);font-size:12px;font-weight:700}
+</style>
+<div class="opciones">
+  <label>Segundo factor
+    <select id="d14a-modo">
+      <option value="push">Aprobación en el teléfono (push)</option>
+      <option value="cod">Código de la aplicación (Access-Challenge)</option>
+    </select></label>
+  <label>¿aaa-1 reconoce los reintentos como el mismo pedido?
+    <select id="d14a-dup">
+      <option value="0">No: cada reintento es un pedido nuevo</option>
+      <option value="1">Sí: un reintento no dispara nada nuevo</option>
+    </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Espera de VPN-1 por intento <output id="d14a-tv">5 s</output><input type="range" id="d14a-t" min="2" max="90" step="1" value="5" aria-label="Tiempo de espera del concentrador por intento"></label>
+  <label class="ctl">Intentos en total <output id="d14a-nv">3</output><input type="range" id="d14a-n" min="1" max="4" step="1" value="3" aria-label="Intentos en total del concentrador"></label>
+  <label class="ctl">Respuesta del directorio <output id="d14a-dv">40 ms</output><input type="range" id="d14a-d" min="0" max="12" step="1" value="2" aria-label="Tiempo de respuesta del directorio"></label>
+  <label class="ctl">La notificación llega y Jorge responde en <output id="d14a-av">20 s</output><input type="range" id="d14a-a" min="2" max="60" step="1" value="20" aria-label="Tiempo hasta que Jorge aprueba o escribe el código"></label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="d14a-svg" viewBox="0 0 640 250" role="img" aria-label="Línea de tiempo del intento de Jorge: los intentos del concentrador, las consultas al directorio, las notificaciones y la respuesta final"></svg></div>
+<div class="readout texto" id="d14a-out" aria-live="polite"></div>
+<p class="hint">Los tiempos son de ejemplo. En el modo de código, «responde» es el tiempo que tarda Jorge en leer y escribir los seis dígitos.</p></div></section>
+<section><h2>Códigos de un solo uso: TOTP, y por qué el SMS es el factor más débil</h2><div class="prose"><p>Los seis dígitos que muestra la aplicación del teléfono de Jorge no vienen de ningún servidor: el teléfono los calcula solo, sin señal. La receta es pública y se llama <b>TOTP</b> (<i>Time-based One-Time Password</i>, contraseña de un solo uso basada en el tiempo), que define la <b><a href="https://www.rfc-editor.org/rfc/rfc6238" target="_blank" rel="noopener">RFC 6238</a></b>.</p><p>El día que Jorge activó su segundo factor, el servidor generó una <b>semilla</b> (<i>seed</i> o <i>secret</i>), una clave secreta de 20 bytes al azar, y se la pasó al teléfono con un código QR. Desde entonces los dos la guardan. Para calcular el código del momento:</p><ol class="steps"><li><span>Toman la hora actual en segundos desde el 1 de enero de 1970 y la dividen por 30. El resultado, sin decimales, es el número de <b>ventana</b> (<i>time step</i>): cambia cada 30 segundos.</span></li><li><span>Calculan un <b>HMAC</b> (<i>Hash-based Message Authentication Code</i>, código de autenticación de mensajes basado en una función <i>hash</i>) con la semilla y ese número. Por omisión se usa SHA-1; la RFC también admite SHA-256 y SHA-512.</span></li><li><span>Recortan el resultado a un número de seis dígitos, con el método de la <a href="https://www.rfc-editor.org/rfc/rfc4226" target="_blank" rel="noopener">RFC 4226</a>, la de <b>HOTP</b> (el mismo código basado en un contador en lugar del reloj).</span></li></ol><p>El servidor hace el mismo cálculo y compara. Como el reloj del teléfono puede estar algo adelantado o atrasado, suele aceptar también la ventana anterior y la siguiente: un código vale, en la práctica, hasta un minuto y medio. Y una vez usado, un buen servidor lo marca para que no se pueda repetir dentro de esa ventana.</p></div><figure class="fig fig-esquema" id="14-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:760px" role="img" aria-label="Esquema de cómo se calcula un código TOTP. Dos columnas iguales que no se comunican: el teléfono de Jorge y aaa-1. Cada una tiene la misma semilla secreta guardada el día del alta, toma su propio reloj y lo divide por 30 para obtener el número de ventana, calcula HMAC-SHA-1 con la semilla y la ventana y recorta el resultado a seis dígitos. Los dos números coinciden. A la derecha, una regla de ventanas de 30 segundos: la actual en color y la anterior y la siguiente en gris, aceptadas por si los relojes difieren.">
+  <defs>
+    <marker id="r143-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <g>
+    <rect x="30" y="14" width="260" height="44" rx="10" class="caja"/><text x="160" y="42" text-anchor="middle" class="t t-b">Teléfono de Jorge</text>
+    <rect x="370" y="14" width="260" height="44" rx="10" class="c-apl"/><text x="500" y="42" text-anchor="middle" class="t t-b">aaa-1</text>
+    <text x="330" y="42" text-anchor="middle" class="t t-m">sin hablarse</text>
+  </g>
+  
+  <g>
+    <rect x="30" y="80" width="260" height="54" rx="8" class="c-tra"/><text x="160" y="103" text-anchor="middle" class="t t-b">semilla secreta</text><text x="160" y="122" text-anchor="middle" class="t t-mono">JBSWY3DPEHPK3PXP…</text>
+    <rect x="370" y="80" width="260" height="54" rx="8" class="c-tra"/><text x="500" y="103" text-anchor="middle" class="t t-b">la misma semilla</text><text x="500" y="122" text-anchor="middle" class="t t-mono">JBSWY3DPEHPK3PXP…</text>
+    <text x="160" y="150" text-anchor="middle" class="t t-m">guardada el día del alta (QR)</text>
+    <text x="500" y="150" text-anchor="middle" class="t t-m">guardada en el servidor</text>
+
+    <rect x="30" y="170" width="260" height="54" rx="8" class="caja"/><text x="160" y="193" text-anchor="middle" class="t t-b">reloj ÷ 30 = ventana</text><text x="160" y="212" text-anchor="middle" class="t t-mono">1764571800 ÷ 30 = 58819060</text>
+    <rect x="370" y="170" width="260" height="54" rx="8" class="caja"/><text x="500" y="193" text-anchor="middle" class="t t-b">su propio reloj ÷ 30</text><text x="500" y="212" text-anchor="middle" class="t t-mono">58819060</text>
+
+    <rect x="30" y="252" width="260" height="54" rx="8" class="c-red"/><text x="160" y="275" text-anchor="middle" class="t t-b">HMAC-SHA-1(semilla, ventana)</text><text x="160" y="294" text-anchor="middle" class="t t-mono">20 bytes</text>
+    <rect x="370" y="252" width="260" height="54" rx="8" class="c-red"/><text x="500" y="275" text-anchor="middle" class="t t-b">HMAC-SHA-1(semilla, ventana)</text><text x="500" y="294" text-anchor="middle" class="t t-mono">20 bytes</text>
+
+    <rect x="30" y="334" width="260" height="54" rx="8" class="c-enl"/><text x="160" y="357" text-anchor="middle" class="t t-b">recortar a 6 dígitos</text><text x="160" y="378" text-anchor="middle" class="t t-mono t-b">4 8 2 9 1 7</text>
+    <rect x="370" y="334" width="260" height="54" rx="8" class="c-enl"/><text x="500" y="357" text-anchor="middle" class="t t-b">recortar a 6 dígitos</text><text x="500" y="378" text-anchor="middle" class="t t-mono t-b">4 8 2 9 1 7</text>
+    <line x1="160" y1="158" x2="160" y2="168" class="ln" marker-end="url(#r143-fl)"/><line x1="160" y1="224" x2="160" y2="250" class="ln" marker-end="url(#r143-fl)"/><line x1="160" y1="306" x2="160" y2="332" class="ln" marker-end="url(#r143-fl)"/><line x1="500" y1="158" x2="500" y2="168" class="ln" marker-end="url(#r143-fl)"/><line x1="500" y1="224" x2="500" y2="250" class="ln" marker-end="url(#r143-fl)"/><line x1="500" y1="306" x2="500" y2="332" class="ln" marker-end="url(#r143-fl)"/>
+    <text x="330" y="448" text-anchor="middle" class="t t-b k-enl">Jorge escribe el código; aaa-1 compara: coinciden</text>
+    <path d="M160 392 C160 412 220 416 250 416M500 392 C500 412 440 416 410 416" class="ln s-enl" style="stroke-width:2"/>
+  </g>
+  
+  <g>
+    <text x="680" y="96" class="t t-b">Ventanas de 30 s</text>
+    <rect x="680" y="112" width="80" height="40" rx="6" class="caja"/><text x="720" y="137" text-anchor="middle" class="t t-m">anterior</text>
+    <rect x="770" y="112" width="80" height="40" rx="6" class="c-enl"/><text x="810" y="137" text-anchor="middle" class="t t-b">actual</text>
+    <rect x="860" y="112" width="80" height="40" rx="6" class="caja"/><text x="900" y="137" text-anchor="middle" class="t t-m">siguiente</text>
+    <text x="680" y="178" class="t">El servidor suele aceptar</text>
+    <text x="680" y="196" class="t">las tres, por si el reloj del</text>
+    <text x="680" y="214" class="t">teléfono va un poco adelantado</text>
+    <text x="680" y="232" class="t">o atrasado.</text>
+    <text x="680" y="270" class="t">Un código usado se marca</text>
+    <text x="680" y="288" class="t">para que no se repita.</text>
+    <text x="680" y="330" class="t t-m">Semilla y números</text>
+    <text x="680" y="348" class="t t-m">de ejemplo, no reales.</text>
+  </g>
+</svg></div><figcaption><b>De dónde salen los seis dígitos de TOTP.</b> Dos columnas idénticas, el teléfono de Jorge a la izquierda y <code>aaa-1</code> a la derecha, que no se hablan. Arriba, en cada una, la misma semilla secreta, guardada el día del alta. En el medio, cada una toma su propio reloj y lo divide por 30 para obtener el número de ventana. Debajo, las dos calculan HMAC-SHA-1 con la semilla y la ventana, y recortan el resultado a seis dígitos. Abajo, los dos números coinciden. A la derecha, una regla con las ventanas de 30 segundos: la actual en color y la anterior y la siguiente en gris, aceptadas por si los relojes difieren un poco.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Calcula un código TOTP con el vector de prueba de la RFC</h3></div><p>La <a href="https://www.rfc-editor.org/rfc/rfc6238" target="_blank" rel="noopener">RFC 6238</a> trae, al final, una tabla de vectores de prueba: una semilla conocida, unas horas fijas y los códigos que debe dar cada una. Vas a calcular el primero con la biblioteca estándar de Python y después con el código de ejemplo del curso, y comprobar que coinciden. No necesitas ninguna cuenta: la semilla es la de la norma.</p><p>Con el entorno activado, dentro de la carpeta <code>aaa-ejemplo</code> (su <code>README.md</code> explica cómo instalarlo), los comandos son iguales en Windows, macOS y Linux. Los dos primeros calculan el vector de la norma; los otros tres hacen entrar a Jorge a la VPN contra el servidor del curso, que escucha en <code>127.0.0.1</code>. Deja <code>python -m radius.servidor</code> corriendo en una terminal y usa otra para el resto.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -c "import hmac,hashlib,struct; k=b'12345678901234567890'; h=hmac.new(k,struct.pack('&gt;Q',59//30),hashlib.sha1).digest(); o=h[-1]&amp;15; print(str((struct.unpack('&gt;I',h[o:o+4])[0]&amp;0x7fffffff)%10**8).zfill(8))"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "import pyotp,base64; print(pyotp.TOTP(base64.b32encode(b'12345678901234567890').decode(),digits=8).at(59))"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.servidor</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "import pyotp; print(pyotp.TOTP('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP').now())"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth jorge jorge-lab-2026 --nas VPN-1</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>El primer comando hace a mano los tres pasos de la sección: divide el tiempo 59 por 30 (ventana 1), calcula HMAC-SHA-1 con la semilla de la norma (<code>12345678901234567890</code>) y recorta a 8 dígitos, como en la tabla de la RFC. Debe imprimir <code>94287082</code>.</span></li><li><span>El segundo pide lo mismo a <code>pyotp</code>, la biblioteca que usa el servidor del curso. La semilla va codificada en Base32, que es como la llevan los códigos QR.</span></li><li><span>Levanta el servidor y, en otra terminal, calcula el código de ahora de Jorge con su semilla de laboratorio (cuarto comando).</span></li><li><span>Con el último, <code>VPN-1</code> pregunta por Jorge. El servidor contesta un <code>Access-Challenge</code> y el programa te pide el código: escribe el que calculaste. Si tardas más de un minuto, calcula otro.</span></li><li><span>Corre otra vez el último comando y escribe el mismo código, antes de que cambie.</span></li></ol><p><b>Qué observar:</b> los dos primeros comandos dan <code>94287082</code>, el valor de la <a href="https://www.rfc-editor.org/rfc/rfc6238" target="_blank" rel="noopener">RFC 6238</a> para el tiempo 59 con SHA-1: la receta es pública y no depende de ningún servidor. En la VPN, la primera respuesta es <code>Access-Challenge</code> con <code>State</code> y <code>Reply-Message = 'Escribe el código de 6 dígitos de tu aplicación'</code>; el segundo <code>Access-Request</code> lleva el código en <code>User-Password</code> (oculto con el secreto) y <b>el mismo <code>State</code></b>, y la respuesta es <code>Access-Accept</code> con <code>Framed-Pool = 'vpn-tecnicos'</code> y <code>Filter-Id = 'vpn-tecnicos'</code>. La segunda vez, con el mismo código todavía vigente, llega <code>Access-Reject</code> con «código de segundo factor ya usado»: el servidor anota cada código que acepta y no lo recibe de nuevo, así que a quien lo vio por encima del hombro de Jorge no le sirve.</p></div><div class="prose"><h3>El SMS, el factor más débil</h3><p>Muchos servicios mandan el código por <b>SMS</b> (<i>Short Message Service</i>, servicio de mensajes cortos). Es cómodo, porque no hay que instalar nada, pero es la forma más débil de segundo factor, y quien trabaja en un operador lo entiende mejor que nadie:</p><ul><li><b>El cambio de SIM</b> (<i>SIM swap</i>). Un atacante convence a un agente de atención, con datos robados, de que perdió el teléfono y necesita un chip nuevo con el mismo número. Desde ese momento, los SMS le llegan a él. Lucía, que atiende en el centro de contacto, es la primera barrera contra ese fraude.</li><li><b>La red de señalización</b>. Los mensajes viajan por redes de operadores con las debilidades que el capítulo <a href="13-diameter-en-movil.html">Diameter en la red móvil</a> contó para el roaming.</li><li><b>El engaño</b> (<i>phishing</i>). El código se puede pedir con un sitio falso que lo reenvía al real en tiempo real, igual que un TOTP.</li></ul><p>Por eso la guía de identidad digital del NIST de los Estados Unidos (SP 800-63B) trata el SMS como un autenticador «restringido». TOTP es mejor, porque no depende de la red, pero también se puede pedir con un sitio falso. Los únicos factores que resisten ese engaño son los que comprueban con quién están hablando, como las llaves de seguridad y las claves de acceso (<i>passkeys</i>) de <b>FIDO2</b>, que firman con una clave atada al nombre del sitio. Esas, en cambio, no pasan por RADIUS: viven en el mundo del inicio de sesión web, que cierra este capítulo.</p></div></section>
+<section><h2>LDAP: preguntarle al directorio quién es y a qué grupos pertenece</h2><div class="prose"><p>Hasta aquí, <code>aaa-1</code> «comprobaba la contraseña» sin decir contra qué. En Fibra Ejemplo, <code>aaa-1</code> no guarda contraseñas propias: se las pregunta al <b>directorio</b> (<i>directory</i>), la base de datos donde viven los empleados, sus cuentas, sus contraseñas protegidas y sus grupos. Lo administra Graciela. El idioma para preguntarle es <b>LDAP</b> (<i>Lightweight Directory Access Protocol</i>, protocolo ligero de acceso a directorios), cuya versión 3 define la <b><a href="https://www.rfc-editor.org/rfc/rfc4511" target="_blank" rel="noopener">RFC 4511</a></b>.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un directorio es como la guía interna de una empresa grande, ordenada como un árbol: la empresa, sus áreas, las personas de cada área. Cada persona tiene una ficha con campos (nombre, correo, teléfono, área) y una dirección única dentro del árbol, que dice dónde está la ficha, del mismo modo que «Fibra Ejemplo, Personas, Jorge» dice dónde buscarla en un archivo de carpetas.</p></div><div class="prose"><p>Cada ficha se llama <b>entrada</b> (<i>entry</i>) y su dirección es el <b>DN</b> (<i>Distinguished Name</i>, nombre distinguido), que se lee de la hoja a la raíz: <code>uid=jorge,ou=personas,dc=fibraejemplo,dc=example</code>. Cada entrada tiene <b>atributos</b> (<i>attributes</i>), como <code>cn</code> (nombre completo) o <code>mail</code>. Los grupos también son entradas, en su propia rama (<code>ou=grupos</code>), con un atributo <code>member</code> que lista a sus integrantes; algunos directorios, como Active Directory, agregan en cada persona el atributo inverso, <code>memberOf</code>. LDAP usa el puerto TCP <b>389</b>, y su versión cifrada, el <b>636</b> (LDAP sobre TLS, a veces llamado LDAPS); también se puede empezar en el 389 y cifrar con la operación <b>StartTLS</b>. Sin cifrado, una contraseña que viaja hacia el directorio va a la vista, así que entre <code>aaa-1</code> y el directorio siempre se cifra.</p><p>Las operaciones de LDAP que usa un servidor AAA son dos:</p><ul><li><b>Bind</b> (vincular): presentarse ante el directorio con un DN y una contraseña. Si el directorio la acepta, la contraseña es correcta.</li><li><b>Search</b> (buscar): pedir las entradas que cumplen un <b>filtro</b> (<i>filter</i>) dentro de una rama del árbol, por ejemplo <code>(uid=jorge)</code>, y los atributos que interesan.</li></ul><p>Con eso, autenticar a Jorge con PAP son tres pasos, que el módulo de LDAP de FreeRADIUS y casi todos los servidores RADIUS hacen igual:</p><ol class="steps"><li><span><code>aaa-1</code> se presenta con su propia <b>cuenta de servicio</b> (<i>service account</i>), una cuenta del directorio que solo puede leer (en el laboratorio, <code>cn=lector-aaa,dc=fibraejemplo,dc=example</code>), y busca <code>(uid=jorge)</code> en <code>ou=personas</code>. Así obtiene el DN de Jorge y comprueba que la cuenta esté activa. Con una segunda búsqueda en <code>ou=grupos</code>, <code>(member=uid=jorge,ou=personas,…)</code>, obtiene sus grupos.</span></li><li><span><code>aaa-1</code> hace un segundo bind, ahora con el DN de Jorge y la contraseña que él escribió. Si el directorio lo acepta, la contraseña es correcta. <code>aaa-1</code> nunca la vio guardada: solo se la presentó al dueño.</span></li><li><span>Con la respuesta del bind y los grupos de la búsqueda, <code>aaa-1</code> decide y contesta al concentrador.</span></li></ol></div><figure class="fig fig-flujo" id="14-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 528" style="min-width:760px" role="img" aria-label="Flujo de una autenticación con LDAP: VPN-1 manda el Access-Request de Jorge con usuario y clave; aaa-1 se vincula al directorio con su cuenta de servicio de solo lectura; busca uid=jorge en ou=personas y recibe su DN; busca en ou=grupos los grupos que lo tienen como member y recibe tecnicos; se vincula otra vez con el DN de Jorge y la clave recibida; el directorio contesta correcto; aaa-1 traduce el grupo en permisos y manda el Access-Accept con vpn-tecnicos.">
+  <defs>
+    <marker id="r144-fl-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+    <marker id="r144-fl-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <line x1="740" y1="68" x2="740" y2="512" class="vida"/>
+  <line x1="430" y1="68" x2="430" y2="512" class="vida"/>
+  <line x1="120" y1="68" x2="120" y2="512" class="vida"/>
+  <rect x="20" y="14" width="200" height="54" rx="10" class="c-tra"/>
+  <text x="120" y="37" text-anchor="middle" class="t t-b">VPN-1</text>
+  <text x="120" y="56" text-anchor="middle" class="t">concentrador</text>
+  <rect x="330" y="14" width="200" height="54" rx="10" class="c-apl"/>
+  <text x="430" y="37" text-anchor="middle" class="t t-b">aaa-1</text>
+  <text x="430" y="56" text-anchor="middle" class="t">servidor RADIUS</text>
+  <rect x="640" y="14" width="200" height="54" rx="10" class="c-red"/>
+  <text x="740" y="37" text-anchor="middle" class="t t-b">Directorio</text>
+  <text x="740" y="56" text-anchor="middle" class="t">LDAP sobre TLS</text>
+  <line x1="122" y1="102" x2="428" y2="102" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#r144-fl-apl)"/>
+  <text x="132" y="94" text-anchor="start" class="t">① <tspan class="t-mono t-b">Access-Request</tspan> · jorge + clave (PAP)</text>
+  <line x1="432" y1="144" x2="738" y2="144" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r144-fl-red)"/>
+  <text x="442" y="136" text-anchor="start" class="t">② <tspan class="t-mono t-b">bind</tspan> · cn=lector-aaa (solo lectura)</text>
+  <line x1="432" y1="186" x2="738" y2="186" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r144-fl-red)"/>
+  <text x="442" y="178" text-anchor="start" class="t">③ <tspan class="t-mono t-b">search</tspan> (uid=jorge) en ou=personas</text>
+  <line x1="738" y1="228" x2="432" y2="228" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r144-fl-red)"/>
+  <text x="728" y="220" text-anchor="end" class="t">④ DN uid=jorge,ou=personas,…</text>
+  <line x1="432" y1="270" x2="738" y2="270" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r144-fl-red)"/>
+  <text x="442" y="262" text-anchor="start" class="t">⑤ <tspan class="t-mono t-b">search</tspan> en ou=grupos (member=DN)</text>
+  <line x1="738" y1="312" x2="432" y2="312" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r144-fl-red)"/>
+  <text x="728" y="304" text-anchor="end" class="t">⑥ cn=tecnicos</text>
+  <line x1="432" y1="354" x2="738" y2="354" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r144-fl-red)"/>
+  <text x="442" y="346" text-anchor="start" class="t">⑦ <tspan class="t-mono t-b">bind</tspan> · DN de Jorge + la clave recibida</text>
+  <line x1="738" y1="396" x2="432" y2="396" class="ln s-red" style="stroke-width:2.2" marker-end="url(#r144-fl-red)"/>
+  <text x="728" y="388" text-anchor="end" class="t">⑧ correcto (resultado 0)</text>
+  <rect x="142" y="416" width="280" height="28" rx="6" class="caja"/>
+  <text x="152" y="435" class="t">grupo → permisos (tabla de Irene)</text>
+  <line x1="428" y1="480" x2="122" y2="480" class="ln s-apl" style="stroke-width:2.8" marker-end="url(#r144-fl-apl)"/>
+  <text x="418" y="472" text-anchor="end" class="t">⑨ <tspan class="t-mono t-b">Access-Accept</tspan> · vpn-tecnicos</text>
+  <path d="M800 128v188" class="ln s-red" style="stroke-width:3"/>
+  <text x="812" y="218" class="t t-b k-red">QUIÉN ES</text>
+  <text x="812" y="236" class="t t-m">DN y grupos</text>
+  <path d="M800 338v62" class="ln s-red" style="stroke-width:3"/>
+  <text x="812" y="365" class="t t-b k-red">¿CLAVE OK?</text>
+  <text x="812" y="383" class="t t-m">la ve el dueño</text>
+  <path d="M800 422v62" class="ln s-apl" style="stroke-width:3"/>
+  <text x="812" y="449" class="t t-b k-apl">QUÉ PUEDE</text>
+  <text x="812" y="467" class="t t-m">autorización</text>
+</svg></div><figcaption><b>Autenticar con LDAP: buscar, vincular y decidir.</b> Tres participantes: <code>VPN-1</code>, <code>aaa-1</code> y el directorio; el tiempo corre hacia abajo. ① <code>VPN-1</code> manda el Access-Request de Jorge con usuario y contraseña (PAP, dentro del túnel TLS y luego oculta con el secreto). ② <code>aaa-1</code> abre una conexión cifrada con el directorio y se presenta con su cuenta de servicio, de solo lectura (bind). ③ Busca <code>(uid=jorge)</code> en <code>ou=personas</code> y ④ recibe el DN de Jorge. ⑤ Busca en <code>ou=grupos</code> los grupos que lo tienen como <code>member</code> y ⑥ recibe uno: <code>tecnicos</code>. ⑦ <code>aaa-1</code> hace un segundo bind con el DN de Jorge y la contraseña recibida, y ⑧ el directorio contesta «correcto». ⑨ <code>aaa-1</code> traduce el grupo en permisos y manda el Access-Accept. A la derecha, qué responde cada tramo: quién es (②–⑥), si la contraseña es correcta (⑦–⑧) y qué puede hacer (⑨).</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Pregúntale a un directorio LDAP</h3></div><p>Vas a hacer las dos operaciones de un servidor AAA, buscar y vincular, contra un directorio. El directorio público de pruebas que suele usarse para esto no respondió al preparar el curso, así que vas a usar el directorio simulado del proyecto <code>aaa-ejemplo</code>: un LDAP de verdad en sus operaciones (la biblioteca <code>ldap3</code>), que vive dentro del programa y solo lo ves tú. Con el entorno activado, los comandos son iguales en Windows, macOS y Linux.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m directorio.ldap_local</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "from directorio.ldap_local import DirectorioLocal; d=DirectorioLocal(); print(d.grupo('jorge')); print(d.autenticar('jorge','jorge-lab-2026')); print(d.autenticar('jorge','otra')); d.mover('jorge','noc'); print(d.grupo('jorge'))"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m cap14.solucion</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>El primero lista a las personas del directorio <code>dc=fibraejemplo,dc=example</code>, su grupo y lo que el servidor AAA traduce de cada grupo: VLAN, red de la VPN y rol de TACACS+.</span></li><li><span>El segundo hace las operaciones de <code>aaa-1</code>, una por línea: busca el grupo de Jorge con la cuenta de servicio de solo lectura, hace un bind con su contraseña, otro con una contraseña falsa y, como haría Graciela con su cuenta de administración, lo mueve al grupo <code>noc</code>.</span></li><li><span>La solución recorre la VPN de Jorge con TOTP, mueve a Mariela de <code>finanzas</code> a <code>noc</code> y prueba CHAP y MS-CHAPv2 contra el directorio.</span></li></ol><p><b>Qué observar:</b> el segundo comando imprime <code>tecnicos</code>, <code>True</code>, <code>False</code> y <code>noc</code>: el bind dice si la contraseña es correcta sin que el servidor AAA la vea guardada. En la solución, al mover a Mariela, su VLAN pasa de 110 a 120 y su rol de TACACS+ de «sin consola» a «operador» sin tocar el servidor AAA; la VPN sigue cerrada porque el grupo <code>noc</code> exige un segundo factor que ella no tiene registrado. Al final, CHAP y MS-CHAPv2 terminan en <code>Access-Reject</code>: CHAP necesita la contraseña en claro y MS-CHAPv2 el hash NT, y un directorio LDAP no entrega ninguno de los dos.</p></div></section>
+<section><h2>Active Directory y MS-CHAPv2: por qué el servidor RADIUS tiene que unirse al dominio</h2><div class="prose"><p>En muchas empresas el directorio es <b>Active Directory</b> (AD), el de Microsoft, que habla LDAP pero tiene sus propias reglas. Con PAP no hay problema: <code>aaa-1</code> hace un bind con la contraseña de Jorge y AD contesta sí o no. El problema aparece con <b>PEAP</b>, el método más común en el Wi-Fi de las empresas con AD, que adentro de su túnel usa <b>MS-CHAPv2</b> (capítulos <a href="02-probar-quien-eres.html">Probar quién eres</a> y <a href="09-metodos-con-tunel.html">EAP-TLS, PEAP y EAP-TTLS</a>).</p><p>MS-CHAPv2 es un desafío y respuesta: la contraseña no viaja, viaja una respuesta calculada a partir de su <b><i>hash</i> NT</b> (una huella de la contraseña que Windows usa desde hace décadas). Para comprobarla, el servidor necesita ese hash. Y AD, con buen criterio, <b>no se lo entrega a nadie</b> por LDAP: ni a la cuenta de servicio de <code>aaa-1</code> ni a un administrador que lo pida.</p><p>La salida es que el servidor RADIUS <b>se una al dominio</b> (<i>domain join</i>), como si fuera una computadora más de la empresa. Una vez unido, puede pedirle a AD, por un canal propio de Windows llamado <b>Netlogon</b>, que compruebe una respuesta de MS-CHAPv2 sin revelarle el hash. Así trabaja el servidor de Microsoft para RADIUS, el <b>NPS</b> (<i>Network Policy Server</i>, servidor de políticas de red), un ejemplo del mercado. En Linux, FreeRADIUS se une al dominio con <b>Samba</b>, el software de código abierto que habla los protocolos de Windows, y su módulo <code>mschap</code> consulta cada respuesta con el programa <code>ntlm_auth</code>.</p><p>Ese diseño trae costos que conviene conocer antes de elegirlo:</p><ul><li><b>El servidor RADIUS queda atado al dominio</b>: si pierde la relación de confianza con AD (una clave de máquina vencida, un reloj desfasado más de unos minutos), dejan de entrar todos los que usan PEAP.</li><li><b>MS-CHAPv2 es débil</b>: una captura de la conversación, sin túnel o con un túnel mal validado, se rompe probando una sola clave DES, como contó el capítulo <a href="02-probar-quien-eres.html">Probar quién eres</a>. Por eso la validación del certificado del servidor no es opcional.</li><li><b>Windows mismo se aleja de él</b>: con <i>Credential Guard</i>, que las versiones recientes de Windows activan por omisión en muchos equipos de empresa, el inicio de sesión automático con MS-CHAPv2 en el Wi-Fi deja de funcionar, y Microsoft recomienda pasar a métodos con certificado.</li></ul><p>Es una razón más para el plan de Irene: EAP-TLS con certificados en los equipos de la empresa, y PEAP solo como transición. Con EAP-TLS, <code>aaa-1</code> no necesita ninguna contraseña: comprueba el certificado y le pregunta al directorio, con una búsqueda simple, si la persona sigue activa y en qué grupos está.</p></div></section>
+<section><h2>De los grupos del directorio a los atributos de la respuesta</h2><div class="prose"><p>El directorio dice a qué grupos pertenece cada persona. El equipo de red no entiende de grupos: entiende atributos (capítulo <a href="04-autorizar-con-atributos.html">Autorizar con atributos</a>). El trabajo del servidor AAA es <b>traducir</b>. En Fibra Ejemplo, Irene y Graciela escribieron una tabla con una fila por grupo y una columna por puerta:</p><div class="tbl"><table><thead><tr><th>Grupo del directorio</th><th>Wi-Fi y cable de la sede</th><th>VPN de técnicos</th><th>Consolas de los equipos (TACACS+)</th></tr></thead><tbody><tr><td><code>ventas</code> y <code>finanzas</code></td><td>VLAN 110 (empleados)</td><td>No entra</td><td>No entra</td></tr><tr><td><code>tecnicos</code></td><td>VLAN 110 (empleados)</td><td><code>vpn-tecnicos</code>: solo las OLT y las cajas de su zona</td><td>Rol técnico: mirar y probar (<code>show</code>, <code>ping</code>, <code>traceroute</code>)</td></tr><tr><td><code>noc</code></td><td>VLAN 120 (NOC)</td><td><code>vpn-noc</code>: la red de gestión completa</td><td>Rol operador: mirar, probar y limpiar contadores</td></tr><tr><td><code>ti</code> y <code>seguridad</code></td><td>VLAN 130 (sistemas)</td><td><code>vpn-ti</code> y <code>vpn-seguridad</code>: servidores y consolas de administración</td><td>Rol jefa de turno, casi todo (<code>ti</code>), u operador (<code>seguridad</code>)</td></tr><tr><td><code>cuarentena</code></td><td>VLAN 999 (cuarentena)</td><td>No entra</td><td>No entra</td></tr></tbody></table></div><p>Los atributos son los de capítulos anteriores: los tres <code>Tunnel-*</code> para el Wi-Fi y los switches, <code>Framed-Pool</code> y <code>Filter-Id</code> para el concentrador de VPN, y los roles de TACACS+, que viajan por otro protocolo (capítulo <a href="12-tacacs-plus.html">TACACS+</a>) pero salen del mismo directorio. Así, cuando Graciela mueve a una persona de <code>tecnicos</code> a <code>noc</code>, cambian a la vez su VPN y sus consolas, sin tocar un solo equipo.</p><p>Hay tres reglas que evitan sorpresas:</p><ul><li><b>Un orden de prioridad escrito.</b> Una persona puede estar en varios grupos. Si Rodrigo está en <code>noc</code> y en <code>cuarentena</code>, gana <code>cuarentena</code>: las reglas que quitan se evalúan antes que las que dan.</li><li><b>Rechazar por omisión.</b> Una persona que no está en ningún grupo con acceso a la VPN recibe un Access-Reject, no los permisos de un grupo «por defecto». Es la misma lección del <code>DEFAULT</code> peligroso que el curso «Automatizar el BNG» cuenta en <a href="https://aaramirez.github.io/automatizacion-del-bng/06-freeradius-por-dentro.html" target="_blank" rel="noopener">FreeRADIUS por dentro</a>.</li><li><b>El cambio llega en la próxima autenticación.</b> Si Graciela saca a alguien de <code>noc</code> mientras tiene la VPN abierta, conserva sus permisos hasta reconectarse, salvo que <code>aaa-1</code> mande un CoA o un Disconnect (capítulo <a href="06-contar-y-cambiar.html">Contar y cambiar en caliente</a>). Para una baja por despido, el procedimiento incluye las dos cosas: el directorio y el Disconnect.</li></ul></div><div class="lab" id="14-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Grupos a permisos</h3></div><p class="hint">Cambia de grupo del directorio, con las casillas de cada fila, a cinco empleados de Fibra Ejemplo y mira, en tres columnas, cómo cambian a la vez su VLAN en la sede, las redes que alcanzan por la VPN y los comandos que pueden escribir en las consolas. Pon a alguien en dos grupos que se contradicen y mira qué regla gana; deja a alguien sin grupo y mira qué recibe.</p><style>
+[id="14-lab-2"] .d14b-tab{width:100%;border-collapse:collapse;font:500 .85rem var(--f-display)}
+[id="14-lab-2"] .d14b-tab th,[id="14-lab-2"] .d14b-tab td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:center;vertical-align:middle}
+[id="14-lab-2"] .d14b-tab th:first-child,[id="14-lab-2"] .d14b-tab td:first-child{text-align:left;font-weight:700;color:var(--ink)}
+[id="14-lab-2"] .d14b-tab th{color:var(--muted);font-size:.78rem}
+[id="14-lab-2"] .d14b-tab input{width:18px;height:18px;accent-color:var(--accent)}
+[id="14-lab-2"] .d14b-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+[id="14-lab-2"] .d14b-col{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+[id="14-lab-2"] .d14b-col h4{margin:0 0 6px;font:700 .85rem var(--f-display);color:var(--ink)}
+[id="14-lab-2"] .d14b-row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line);font:500 .8rem var(--f-display);color:var(--ink)}
+[id="14-lab-2"] .d14b-row:last-child{border-bottom:0}
+[id="14-lab-2"] .d14b-row b{font-family:var(--f-mono);font-size:.78rem;text-align:right}
+[id="14-lab-2"] .d14b-row.cambio b{color:var(--accent)}
+[id="14-lab-2"] .d14b-row.no b{color:var(--warm)}
+</style>
+<div class="tbl" style="overflow-x:auto">
+<table class="d14b-tab" id="d14b-tab">
+  <thead><tr><th scope="col">Persona</th><th scope="col">ventas</th><th scope="col">tecnicos</th><th scope="col">noc</th><th scope="col">ti</th><th scope="col">cuarentena</th></tr></thead>
+  <tbody></tbody>
+</table>
+</div>
+<div class="btns"><button type="button" id="d14b-baja">Despedir a Rodrigo (mover a cuarentena)</button><button type="button" id="d14b-ini">Volver al principio</button></div>
+<div class="d14b-res">
+  <div class="d14b-col"><h4>Wi-Fi y cable de la sede</h4><div id="d14b-c1"></div></div>
+  <div class="d14b-col"><h4>VPN de técnicos</h4><div id="d14b-c2"></div></div>
+  <div class="d14b-col"><h4>Consolas (TACACS+)</h4><div id="d14b-c3"></div></div>
+</div>
+<div class="readout texto" id="d14b-out" aria-live="polite"></div>
+<p class="hint">Regla de prioridad: <b>cuarentena</b> gana sobre todo; después <b>ti</b>, <b>noc</b>, <b>tecnicos</b> y <b>ventas</b>. Sin ningún grupo, la respuesta es un Access-Reject.</p></div></section>
+<section><h2>AAA de red frente al inicio de sesión web, y los servicios RADIUS en la nube</h2><div class="prose"><p>Todo lo de este curso es <b>AAA de red</b>: un equipo de red (un punto de acceso, un switch, un concentrador de VPN, un router) pregunta si deja pasar a alguien. Las aplicaciones web de la empresa (el correo, el sistema de tickets, el portal de recursos humanos) resuelven el mismo problema con otras herramientas, pensadas para el navegador:</p><ul><li><b>SAML</b> (<i>Security Assertion Markup Language</i>, lenguaje de marcado para afirmaciones de seguridad): la aplicación manda al navegador al <b>proveedor de identidad</b> (<i>identity provider</i>, IdP), que autentica a la persona y la devuelve a la aplicación con una afirmación firmada en XML que dice quién es y a qué grupos pertenece.</li><li><b>OpenID Connect</b> (OIDC): la misma idea, más moderna, sobre <b>OAuth 2.0</b> y con datos en JSON. Es lo que hay detrás de los botones «Entrar con…».</li></ul><p>La diferencia de fondo es el intermediario. En RADIUS, el equipo de red está en el medio y pasa la credencial (o el sobre EAP) al servidor. En SAML y OIDC, la credencial nunca pasa por la aplicación: el navegador va directo al proveedor de identidad, que puede pedir el segundo factor que quiera, incluso una llave FIDO2 que resiste el engaño. Por eso las empresas tienden a mover el inicio de sesión a un solo proveedor de identidad y a dejar RADIUS para lo que solo habla RADIUS: los equipos de red.</p><p>Los dos mundos se juntan. Muchos <b>proveedores de identidad en la nube</b> ofrecen un servicio RADIUS, o un agente que traduce RADIUS a su API, para que la VPN y el Wi-Fi usen las mismas identidades y el mismo segundo factor que la web; también hay <b>RADIUS como servicio</b>. Ejemplos del mercado: la extensión de NPS para Microsoft Entra ID, el agente RADIUS de Okta o JumpCloud. Las preguntas para elegir son las de este capítulo: dónde vive la contraseña, cómo llega el segundo factor, cuánto espera el equipo y qué pasa si se corta Internet en la sede.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región activó la aprobación en el teléfono para la VPN de sus técnicos sin tocar la configuración de sus concentradores, que esperaban 5 segundos con tres intentos y repartían los reintentos entre dos servidores RADIUS. Los técnicos recibían dos o tres notificaciones por intento, muchas entradas fallaban aunque las aprobaran y algunos aprendieron a «aprobar todo». Un mes después, una contraseña filtrada terminó en una entrada aprobada a las dos de la mañana por un técnico dormido. La corrección fue triple: tiempo de espera de 60 segundos con un solo intento al mismo servidor, coincidencia de números en la notificación y un límite de cinco intentos por persona y por hora.</p></div><div class="prose"><p>La idea con la que cierra este capítulo: <b>el servidor AAA no debería ser dueño de las identidades: consulta el directorio, suma el segundo factor sin perder de vista el reloj del equipo y traduce grupos en permisos.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>En una VPN IKEv2 con EAP, ¿qué papel hace el concentrador respecto del método EAP?</summary><p>Un intermediario que no lo entiende: lleva el EAP de la laptop dentro de IKEv2 y lo pasa a RADIUS, como un punto de acceso en 802.1X, y al final usa la clave que dejó EAP para la última prueba de IKE_AUTH.</p></details><details><summary>¿En qué se diferencian el segundo factor por código y por aprobación en el teléfono, vistos desde RADIUS?</summary><p>Con código hay una ronda extra: Access-Challenge con Reply-Message y State, y un segundo Access-Request con el código. Con aprobación hay un solo pedido que el servidor deja sin contestar hasta que la persona aprueba, por eso depende del tiempo de espera del equipo.</p></details><details><summary><code>VPN-1</code> espera 5 segundos con tres intentos en total y la aprobación tarda 20. ¿Qué ve Jorge y por qué?</summary><p>Ve «autenticación fallida» a los 15 segundos, porque el concentrador se rinde antes de que llegue la aprobación; si el servidor no reconoce los reintentos como duplicados, además recibe varias notificaciones.</p></details><details><summary>¿Por qué un código TOTP se puede calcular sin señal?</summary><p>Porque el teléfono y el servidor comparten una semilla desde el alta y los dos calculan el código con su propio reloj: HMAC de la semilla y el número de ventana de 30 segundos, recortado a seis dígitos. No hace falta que se comuniquen.</p></details><details><summary>¿Para qué hace <code>aaa-1</code> dos binds distintos al autenticar a Jorge con LDAP?</summary><p>El primero, con su cuenta de servicio de solo lectura, para buscar el DN y los grupos de Jorge; el segundo, con el DN de Jorge y la contraseña que escribió, para que el directorio diga si es correcta sin que <code>aaa-1</code> la vea guardada.</p></details><details><summary>¿Por qué FreeRADIUS tiene que unirse al dominio de Active Directory para PEAP con MS-CHAPv2?</summary><p>Porque comprobar una respuesta de MS-CHAPv2 exige el hash NT de la contraseña y AD no lo entrega por LDAP. Unido al dominio, el servidor le pide a AD que compruebe la respuesta por Netlogon (en Linux, con Samba, winbind y ntlm_auth).</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el intercambio Diffie-Hellman que hace IKE_SA_INIT y cómo pueden dos equipos acordar una clave sin haberla enviado nunca?<small>Pista: busca «intercambio de claves Diffie-Hellman explicado».</small></li><li>¿Por qué el tiempo en Unix se cuenta desde el 1 de enero de 1970 y qué es el problema del año 2038?<small>Pista: busca «Unix epoch año 2038».</small></li><li>¿Qué es el protocolo Kerberos y por qué Active Directory lo usa para iniciar sesión en Windows en lugar de mandar contraseñas?<small>Pista: busca «Kerberos tickets Active Directory».</small></li><li>¿Qué es WebAuthn y cómo registra un sitio web una llave de seguridad o una clave de acceso (<i>passkey</i>)?<small>Pista: busca «WebAuthn registro credencial».</small></li><li>¿Qué es el esquema de un directorio LDAP y qué son las clases de objeto como <code>inetOrgPerson</code>?<small>Pista: busca «LDAP schema objectClass inetOrgPerson <a href="https://www.rfc-editor.org/rfc/rfc2798" target="_blank" rel="noopener">RFC 2798</a>».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc7296#section-2.16" target="_blank" rel="noopener">RFC 7296: Internet Key Exchange Protocol Version 2 (IKEv2), sección 2.16 sobre EAP (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc6238" target="_blank" rel="noopener">RFC 6238: TOTP, contraseñas de un solo uso basadas en el tiempo (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc4511" target="_blank" rel="noopener">RFC 4511: LDAP, el protocolo (inglés) <small>norma</small></a><a class="vid" href="https://pages.nist.gov/800-63-4/sp800-63b.html" target="_blank" rel="noopener">NIST SP 800-63B: guías de autenticación digital (inglés) <small>guía</small></a><a class="vid" href="https://ldap3.readthedocs.io/en/latest/" target="_blank" rel="noopener">Documentación de ldap3, la biblioteca de Python de la práctica (inglés) <small>referencia</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const DIR=[0.005,0.01,0.04,0.1,0.2,0.5,1,2,3,5,8,12,20];
+  const f=(x,d)=>x.toLocaleString('es',{maximumFractionDigits:d==null?1:d});
+  const ms=s=>s<1?f(s*1000,0)+' ms':f(s,1)+' s';
+  function calc(){
+    const modo=$('#d14a-modo').value, dup=$('#d14a-dup').value==='1';
+    const T=+$('#d14a-t').value, N=+$('#d14a-n').value, d=DIR[+$('#d14a-d').value], A=+$('#d14a-a').value;
+    $('#d14a-tv').textContent=T+' s';$('#d14a-nv').textContent=N;$('#d14a-dv').textContent=ms(d);$('#d14a-av').textContent=A+' s';
+    const lim=N*T;
+    let pushes=[], dirq=[], ok=false, tOk=null, eventos=[], ronda2=null;
+    if(modo==='push'){
+      for(let k=0;k<N;k++){const t=k*T; if(k===0||!dup){dirq.push(t);pushes.push(t+d);}}
+      tOk=d+A; ok=tOk<lim;
+    }else{
+      // primer pedido: directorio y Challenge
+      // el Challenge llega a los d s del primer intento si d < lim
+      if(d<lim){
+        const tch=d; ronda2=tch+A; // segundo pedido
+        // segundo pedido: comprobar el código es rápido (5 ms)
+        tOk=ronda2+0.005; ok=true;
+        // reintentos del primer pedido mientras esperaba el directorio
+        const reint=Math.min(N-1,Math.floor(d/T));
+        dirq=[0]; if(!dup)for(let k=1;k<=reint;k++)dirq.push(k*T);
+      }else{ok=false; dirq=[0]; if(!dup)for(let k=1;k<N;k++)dirq.push(k*T);}
+    }
+    const tmax=Math.min(Math.max(lim, tOk||0, (pushes.length?pushes[pushes.length-1]:0))+4, 130);
+    const X=t=>130+t/tmax*490;
+    let h='';
+    const L=[['VPN-1',50],['aaa-1 → directorio',105],['Teléfono',160],['Resultado',215]];
+    L.forEach(([n,y])=>{h+='<text x="8" y="'+(y+4)+'" class="d14a-n">'+n.split(' → ')[0]+'</text>'+(n.indexOf('→')>0?'<text x="8" y="'+(y+20)+'" class="d14a-s">y directorio</text>':'')+'<line x1="130" y1="'+y+'" x2="620" y2="'+y+'" class="d14a-eje"/>';});
+    const paso=tmax>60?20:tmax>25?10:5;
+    for(let t=0;t<=tmax;t+=paso)h+='<text x="'+X(t)+'" y="244" text-anchor="middle" class="d14a-s">'+t+' s</text>';
+    if(modo==='push'){
+      for(let k=0;k<N;k++){const t0=k*T;h+='<rect x="'+X(t0)+'" y="40" width="'+Math.max(X(t0+T)-X(t0)-2,2)+'" height="20" rx="4" class="d14a-int"/><text x="'+(X(t0)+4)+'" y="54" class="d14a-s">'+(k?'reintento '+k:'pedido')+'</text>';}
+    }else{
+      const fin1=Math.min(d,lim);h+='<rect x="'+X(0)+'" y="40" width="'+Math.max(X(fin1)-X(0),3)+'" height="20" rx="4" class="d14a-int"/>';
+      if(ronda2!==null)h+='<rect x="'+X(ronda2)+'" y="40" width="4" height="20" rx="2" class="d14a-int"/><text x="'+(X(ronda2)+8)+'" y="54" class="d14a-s">pedido con el código</text>';
+    }
+    dirq.forEach((t,i)=>{h+='<rect x="'+X(t)+'" y="96" width="'+Math.max(X(t+d)-X(t),4)+'" height="18" rx="3" class="d14a-dir"/>';});
+    if(modo==='push')pushes.forEach((t,i)=>{h+='<circle cx="'+X(t)+'" cy="160" r="7" class="'+(i?'d14a-dup':'d14a-push')+'"/>';});
+    else if(ronda2!==null){h+='<line x1="'+X(d)+'" y1="160" x2="'+X(ronda2)+'" y2="160" style="stroke:var(--c-enl);stroke-width:4"/><text x="'+X(d)+'" y="150" class="d14a-s">Jorge lee y escribe el código</text>';}
+    if(modo==='push')h+='<line x1="'+X(tOk)+'" y1="150" x2="'+X(tOk)+'" y2="226" class="'+(ok?'d14a-acc':'d14a-fail')+'"/><text x="'+(X(tOk)+(X(tOk)>520?-5:5))+'" y="182" text-anchor="'+(X(tOk)>520?'end':'start')+'" class="d14a-s">aprueba</text>';
+    h+='<line x1="'+X(lim)+'" y1="34" x2="'+X(lim)+'" y2="226" class="d14a-fail" style="opacity:.6"/>';
+    h+='<text x="'+(X(lim)+(X(lim)>520?-5:5))+'" y="30" text-anchor="'+(X(lim)>520?'end':'start')+'" class="d14a-ko">VPN-1 se rinde ('+lim+' s)</text>';
+    h+=ok?'<text x="'+(X(tOk)+(X(tOk)>520?-6:6))+'" y="219" text-anchor="'+(X(tOk)>520?'end':'start')+'" class="d14a-ok">✔ entra a los '+f(tOk)+' s</text>':'<text x="'+(X(lim)-6)+'" y="219" text-anchor="end" class="d14a-ko">✘ «autenticación fallida»</text>';
+    $('#d14a-svg').innerHTML=h;
+    // lectura
+    let r='';
+    if(modo==='push'){
+      r+='<span class="'+(ok?'ok':'warn')+'">'+(ok?'Jorge entra a los '+f(tOk)+' s.':'Jorge ve «autenticación fallida» a los '+lim+' s, aunque aprueba a los '+f(tOk)+' s.')+'</span>';
+      r+='<span>El concentrador espera '+T+' s por intento, '+N+' intento'+(N>1?'s':'')+': se rinde a los '+lim+' s. El directorio contesta en '+ms(d)+'; la notificación y la aprobación se llevan '+A+' s: es, por lejos, el tramo más lento.</span>';
+      r+='<span class="'+(pushes.length>1?'warn':'')+'">Notificaciones en el teléfono de Jorge: '+pushes.length+'.'+(pushes.length>1?' Cada reintento que aaa-1 no reconoce dispara otra: así nace la fatiga de MFA.':'')+'</span>';
+      if(!ok)r+='<span>Prueba subir la espera de VPN-1 a 60 s con un solo intento, o pasar al modo de código.</span>';
+    }else{
+      r+='<span class="'+(ok?'ok':'warn')+'">'+(ok?'Jorge entra a los '+f(tOk)+' s.':'Ni siquiera llega el pedido del código: el directorio tarda más que toda la paciencia de VPN-1.')+'</span>';
+      r+='<span>Con código hay dos pedidos cortos: el primero vuelve con un Access-Challenge en '+ms(d)+' y el segundo, con el código y el mismo State, se contesta enseguida. El tiempo que tarda Jorge ('+A+' s) no choca con la espera de VPN-1, porque en ese rato no hay ningún pedido abierto.</span>';
+      if(dirq.length>1)r+='<span class="warn">El directorio es más lento que un intento de VPN-1: hubo '+(dirq.length-1)+' reintento'+(dirq.length>2?'s':'')+' y aaa-1 consultó el directorio '+dirq.length+' veces por el mismo pedido.</span>';
+    }
+    r+='<span>Consultas al directorio: '+dirq.length+'.</span>';
+    $('#d14a-out').innerHTML=r;
+  }
+  ['#d14a-t','#d14a-n','#d14a-d','#d14a-a'].forEach(s=>$(s).addEventListener('input',calc));
+  ['#d14a-modo','#d14a-dup'].forEach(s=>$(s).addEventListener('change',calc));
+  calc();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const G=['ventas','tecnicos','noc','ti','cuarentena'];
+  const INI={'Andrés':['ventas'],'Rodrigo':['noc'],'Daniela':['noc'],'Jorge':['tecnicos'],'Graciela':['ti']};
+  let est, prev=null;
+  const PRI=['cuarentena','ti','noc','tecnicos','ventas'];
+  const SEDE={ventas:'VLAN 110',noc:'VLAN 120',tecnicos:'VLAN 110',ti:'VLAN 130',cuarentena:'VLAN 999'};
+  const VPN={ti:'vpn-ti: servidores',noc:'vpn-noc: gestión completa',tecnicos:'vpn-tecnicos: OLT y cajas'};
+  const TAC={ti:'jefa: casi todo',noc:'operador: mirar y probar',tecnicos:'técnico: solo show y ping'};
+  function gana(gs){for(const g of PRI)if(gs.includes(g))return g;return null;}
+  function perm(gs){
+    const g=gana(gs);
+    if(!g)return{sede:'Reject',vpn:'Reject',tac:'Reject',g:null};
+    if(g==='cuarentena')return{sede:'VLAN 999',vpn:'no entra',tac:'no entra',g};
+    // VPN y TACACS: el grupo de mayor prioridad que da acceso a esa puerta
+    let v='no entra',t='no entra';
+    for(const x of PRI){if(gs.includes(x)&&VPN[x]){v=VPN[x];break;}}
+    for(const x of PRI){if(gs.includes(x)&&TAC[x]){t=TAC[x];break;}}
+    return{sede:SEDE[g],vpn:v,tac:t,g};
+  }
+  function tabla(){
+    const tb=$('#d14b-tab').querySelector('tbody');let h='';
+    Object.keys(est).forEach(p=>{h+='<tr><td>'+p+'</td>'+G.map(g=>'<td><input type="checkbox" data-p="'+p+'" data-g="'+g+'"'+(est[p].includes(g)?' checked':'')+' aria-label="'+p+' en el grupo '+g+'"></td>').join('')+'</tr>';});
+    tb.innerHTML=h;
+    tb.querySelectorAll('input').forEach(i=>i.addEventListener('change',()=>{const p=i.dataset.p,g=i.dataset.g;prev=snap();if(i.checked){if(!est[p].includes(g))est[p].push(g);}else est[p]=est[p].filter(x=>x!==g);calc(p,g,i.checked);}));
+  }
+  function snap(){const o={};Object.keys(est).forEach(p=>o[p]=perm(est[p]));return o;}
+  function calc(p,g,on){
+    const now=snap();
+    ['sede','vpn','tac'].forEach((k,i)=>{
+      let h='';
+      Object.keys(est).forEach(n=>{const v=now[n][k];const c=prev&&prev[n][k]!==v?' cambio':'';const no=(v==='Reject'||v==='no entra'||v==='VLAN 999')?' no':'';h+='<div class="d14b-row'+c+no+'"><span>'+n+'</span><b>'+v+'</b></div>';});
+      $('#d14b-c'+(i+1)).innerHTML=h;
+    });
+    let r='';
+    if(p){
+      const a=prev[p], b=now[p];
+      r+='<span class="big">'+p+(on?' entra a ':' sale de ')+g+'</span>';
+      const cambios=[];if(a.sede!==b.sede)cambios.push('en la sede pasa de '+a.sede+' a '+b.sede);if(a.vpn!==b.vpn)cambios.push('en la VPN, de «'+a.vpn+'» a «'+b.vpn+'»');if(a.tac!==b.tac)cambios.push('en las consolas, de «'+a.tac+'» a «'+b.tac+'»');
+      r+='<span>'+(cambios.length?'Con un solo cambio en el directorio, '+cambios.join('; ')+'.':'No cambia nada: '+(b.g?'gana el grupo '+b.g+', que ya decidía lo mismo.':'sigue sin grupo.'))+'</span>';
+      if(est[p].length>1&&b.g)r+='<span>'+p+' está en '+est[p].join(', ')+'. Decide la prioridad: gana <b>'+b.g+'</b>'+(b.g==='cuarentena'?', que quita todo aunque los otros grupos den permisos.':'.')+'</span>';
+      if(!b.g)r+='<span class="warn">Sin ningún grupo, aaa-1 contesta Access-Reject en todas las puertas: rechazar por omisión, nunca un permiso «por defecto».</span>';
+      r+='<span>Si '+p+' tenía una sesión abierta, el cambio le llega en la próxima autenticación, salvo que aaa-1 mande un CoA o un Disconnect.</span>';
+    }else r='<span>Marca o desmarca grupos. Cada fila es una persona del directorio de Graciela; las columnas de abajo son lo que aaa-1 y tacacs-1 responden en cada puerta.</span>';
+    $('#d14b-out').innerHTML=r;
+  }
+  function ini(){est={};Object.keys(INI).forEach(k=>est[k]=INI[k].slice());prev=null;tabla();calc();}
+  $('#d14b-ini').addEventListener('click',ini);
+  $('#d14b-baja').addEventListener('click',()=>{prev=snap();est['Rodrigo']=['noc','cuarentena'];tabla();calc('Rodrigo','cuarentena',true);
+    $('#d14b-out').insertAdjacentHTML('beforeend','<span>Para una baja real, además de moverlo en el directorio se manda un Disconnect a sus sesiones abiertas de la VPN y la sede, y tacacs-1 deja de aceptar sus comandos en el acto.</span>');});
+  ini();
+})();
+</script>
+</body>
+</html>

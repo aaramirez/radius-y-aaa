@@ -1,0 +1,41 @@
+# ============================================================================
+#  Política de TACACS+ de tacacs-1 (las consolas de los 150 equipos de red).
+#  LABORATORIO: la clave y las contraseñas son inventadas.
+# ============================================================================
+
+[servidor]
+nombre = "tacacs-1"
+clave = "lab-clave-tacacs"     # la clave compartida con cada equipo (ofusca el cuerpo)
+
+# Cada rol dice qué comandos permite y cuáles niega. Se revisa primero «denegar».
+# Los patrones son de tipo «comodín»: «show *» es cualquier show.
+[roles.tecnico]                # técnicos de campo: mirar y probar
+permitir = ["show *", "ping *", "traceroute *", "exit"]
+
+[roles.operador]               # operadoras del NOC: mirar, probar y limpiar contadores
+permitir = ["show *", "ping *", "traceroute *", "clear counters*", "exit"]
+
+[roles.ingeniero]              # ingenieros: además, cambiar rutas e interfaces
+permitir = ["show *", "ping *", "traceroute *", "clear counters*", "configure terminal", "interface *",
+            "description *", "shutdown", "no shutdown", "ip route *", "no ip route *", "end", "exit"]
+denegar = ["reload*", "write erase*", "erase *", "delete *"]
+
+[roles.jefa]                   # jefa de turno: casi todo, pero nadie borra la configuración
+permitir = ["*"]
+denegar = ["write erase*", "erase *"]
+
+[usuarios.jorge]
+rol = "tecnico"
+clave = "jorge-lab-2026"
+
+[usuarios.daniela]
+rol = "operador"
+clave = "daniela-lab-2026"
+
+[usuarios.rodrigo]
+rol = "ingeniero"
+clave = "rodrigo-lab-2026"
+
+[usuarios.beatriz]
+rol = "jefa"
+clave = "beatriz-lab-2026"

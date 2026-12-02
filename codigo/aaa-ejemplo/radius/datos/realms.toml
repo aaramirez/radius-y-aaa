@@ -1,0 +1,40 @@
+# ============================================================================
+#  Tabla de realms del proxy-1 de Fibra Ejemplo (capítulo 07). LABORATORIO:
+#  secretos inventados. El proxy reenvía cada pedido según lo que va después
+#  de la arroba en User-Name (el NAI de RFC 7542).
+# ============================================================================
+
+[proxy]
+nombre = "proxy-1"
+
+# Quién le puede preguntar al proxy (igual que los clientes de un servidor).
+[clientes.radclient]
+tipo = "pruebas"
+secreto = "testing123"
+
+[clientes.AP-PLAZA-1]
+tipo = "wifi-publico"
+secreto = "lab-secreto-ap-plaza"
+
+[clientes.AP-SEDE-07]
+tipo = "wifi"
+secreto = "lab-secreto-ap-sede"
+
+# Usuarios propios: con el dominio de la empresa o sin arroba. Dos servidores:
+# el proxy usa el primero que esté vivo (aaa-2 es el respaldo).
+[realms."fibraejemplo.example"]
+servidores = [
+  { nombre = "aaa-1", direccion = "127.0.0.1:1812", secreto = "lab-secreto-proxy-aaa" },
+  { nombre = "aaa-2", direccion = "127.0.0.1:1822", secreto = "lab-secreto-proxy-aaa" },
+]
+
+[realms.LOCAL]          # User-Name sin arroba: se trata como de la casa
+igual_que = "fibraejemplo.example"
+
+# Un acuerdo directo con otra organización.
+[realms."universidad.example"]
+servidores = [
+  { nombre = "radius-universidad", direccion = "127.0.0.1:1832", secreto = "lab-secreto-proxy-universidad" },
+]
+
+# Sin [realms.DEFAULT]: un pedido de un dominio sin dueño se rechaza aquí mismo.

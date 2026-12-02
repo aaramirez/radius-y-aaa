@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>802.1X en Wi-Fi y switches · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="ochocientos-dos-uno-x">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 10 DE 16</span><h1>802.1X: la puerta en el Wi-Fi empresarial y en el puerto del switch</h1><p class="lede">En la sede de Fibra Ejemplo, enchufar un cable o estar cerca de una antena no da acceso a nada. El puerto empieza cerrado y solo se abre después de que EAP termina bien. Este capítulo cuenta cómo funciona esa puerta en el Wi-Fi y en el switch, qué pasa con lo que no sabe autenticarse y qué hace la red cuando RADIUS no contesta.</p></header>
+<section><div class="prose"><p>Un martes a las once, un visitante espera en la sala de reuniones del tercer piso de la sede de Fibra Ejemplo. Aburrido, ve una toma de red en la pared, saca un cable de su mochila y conecta su laptop. La luz del puerto se enciende, pero la laptop no recibe dirección: el switch no deja pasar nada. A los pocos segundos aparece en la pantalla una red de invitados con un portal que le pide un código de la recepción. En el mismo piso, la impresora conectada a otra toma idéntica imprime sin problemas, y la laptop de Graciela, enchufada en su escritorio, entró a su red en dos segundos sin que ella escribiera nada.</p><p>Tres tomas iguales, tres resultados distintos. La diferencia no está en el cable: está en una norma que decide <b>qué se conecta antes de dejarlo hablar</b>. Es <b>IEEE 802.1X</b>, el control de acceso a la red por puerto, y es la que convierte cada toma de la pared y cada antena del techo en una puerta con portero. En los capítulos <a href="08-eap.html">8</a> y <a href="09-metodos-con-tunel.html">9</a> vimos el sobre (EAP) y las cartas (EAP-TLS, PEAP, EAP-TTLS). Aquí vemos la puerta donde se usan.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en la entrada de un edificio con torniquete. El torniquete empieza trabado. Junto a él hay un intercomunicador: el visitante habla, el guardia del torniquete no decide nada, solo pasa la conversación a la oficina de seguridad del último piso, que tiene la lista de quién puede entrar. Si la oficina dice «sí, y va al piso 3», el torniquete se destraba y la tarjeta del ascensor marca el piso 3. Si dice «no», el torniquete sigue trabado. Y para el repartidor que no tiene tarjeta, hay una regla aparte: se lo reconoce por el uniforme. Pero un uniforme se puede copiar.</p></div></section>
+<section><h2>El trío de 802.1X: suplicante, autenticador y servidor</h2><div class="prose"><p><b>802.1X</b> es una norma del <b>IEEE</b> (<i>Institute of Electrical and Electronics Engineers</i>, Instituto de Ingenieros Eléctricos y Electrónicos), la organización que escribe las normas de las redes locales: Ethernet es la 802.3 y Wi-Fi, la 802.11. La primera versión de 802.1X es de 2001 y la vigente, de 2020. Su idea cabe en una frase: <b>un puerto de red no deja pasar tráfico hasta que el equipo conectado se autentica</b>. Define tres papeles, los mismos del torniquete:</p><ul><li>El <b>suplicante</b> (<i>supplicant</i>): el programa del equipo que quiere entrar. Lo traen Windows, macOS, Linux, Android e iOS, y en Linux suele ser <code>wpa_supplicant</code>.</li><li>El <b>autenticador</b> (<i>authenticator</i>): el equipo de red que controla la puerta. En Wi-Fi es el punto de acceso, como <code>AP-SEDE-07</code>; en el cable, el switch, como <code>SW-SEDE-3</code>. No decide: pasa la conversación y obedece.</li><li>El <b>servidor de autenticación</b> (<i>authentication server</i>): el que decide, casi siempre un servidor RADIUS. En la sede son <code>aaa-1</code> y <code>aaa-2</code>.</li></ul><p>Lo interesante es el puerto. 802.1X divide cada puerto en dos puertas lógicas. La <b>puerta no controlada</b> (<i>uncontrolled port</i>) siempre está abierta, pero solo deja pasar los mensajes de autenticación. La <b>puerta controlada</b> (<i>controlled port</i>) lleva todo lo demás, el tráfico de verdad, y empieza <b>cerrada</b>. Cuando el servidor dice «sí», el autenticador la abre y, si la respuesta trae una VLAN, la pone en esa VLAN. Cuando la sesión termina, o cuando el servidor manda un CoA de desconexión (el <a href="06-contar-y-cambiar.html">capítulo 6</a>), la cierra otra vez.</p></div><figure class="fig fig-arquitectura" id="10-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:760px" role="img" aria-label="Un puerto con dos puertas. Arriba, antes de autenticar: la laptop con su suplicante conectada al puerto 14 del switch SW-SEDE-3; la puerta no controlada está abierta y solo deja pasar EAPOL, que el switch reenvía a aaa-1 por RADIUS; la puerta controlada está cerrada con candado y no deja pasar DHCP, la web ni el correo. Abajo, después del Access-Accept: la puerta controlada abierta y conectada a la VLAN 110 de empleados">
+  <defs>
+    <marker id="a101-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a101-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a101-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-red)"/></marker>
+    <symbol id="a101-lap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="1.2"/><path d="M3 18h18l-1.5-3h-15z"/></g></symbol>
+    <symbol id="a101-srv" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h5M12 17.5h5"/></g></symbol>
+    <symbol id="a101-cand" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></g></symbol>
+  </defs>
+  <text x="20" y="28" class="t t-xs t-b t-m">ANTES DE AUTENTICAR</text>
+
+  <rect x="20" y="70" width="170" height="120" rx="10" class="caja"/><use href="#a101-lap" x="30" y="84" width="34" height="34" class="ico"/>
+  <text x="72" y="100" class="t t-b">Laptop</text><text x="72" y="118" class="t" style="font-size:12px">de Andrés</text>
+  <text x="34" y="150" class="t t-m" style="font-size:12px">suplicante:</text><text x="34" y="168" class="t t-m" style="font-size:12px">habla EAPOL</text>
+
+  <rect x="290" y="44" width="360" height="184" rx="12" class="c-enl"/>
+  <text x="306" y="66" class="t t-b">SW-SEDE-3 · puerto 14</text><text x="490" y="66" class="t" style="font-size:12px">(autenticador)</text>
+  <rect x="306" y="80" width="328" height="56" rx="8" class="caja"/>
+  <text x="320" y="102" class="t t-b" style="font-size:12px">Puerta no controlada: abierta</text>
+  <text x="320" y="122" class="t" style="font-size:12px">solo deja pasar EAPOL (0x888E)</text>
+  <rect x="306" y="150" width="328" height="64" rx="8" class="caja" style="stroke:var(--warm);stroke-width:1.6"/>
+  <use href="#a101-cand" x="592" y="164" width="30" height="30" class="ico" style="color:var(--warm)"/>
+  <text x="320" y="172" class="t t-b k-warm" style="font-size:12px">Puerta controlada: cerrada</text>
+  <text x="320" y="192" class="t" style="font-size:12px">DHCP, web, correo… no pasan</text>
+
+  <rect x="760" y="70" width="180" height="120" rx="10" class="c-apl"/><use href="#a101-srv" x="770" y="84" width="34" height="34" class="ico"/>
+  <text x="812" y="100" class="t t-b">aaa-1</text><text x="812" y="118" class="t" style="font-size:12px">servidor RADIUS</text>
+  <text x="774" y="160" class="t" style="font-size:12px">el único que decide</text>
+
+  <line x1="190" y1="108" x2="304" y2="108" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a101-enl)"/>
+  <text x="200" y="100" class="t k-enl t-b" style="font-size:12px">EAPOL</text>
+  <line x1="636" y1="108" x2="758" y2="108" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a101-apl)"/>
+  <text x="662" y="100" class="t k-apl t-b" style="font-size:12px">RADIUS</text>
+  <line x1="190" y1="182" x2="300" y2="182" class="ln ln-d" style="stroke-width:2;stroke:var(--warm)"/>
+  <text x="200" y="204" class="t k-warm" style="font-size:12px">bloqueado</text>
+
+  <line x1="20" y1="262" x2="940" y2="262" class="ln ln-d"/>
+  <text x="20" y="292" class="t t-xs t-b t-m">DESPUÉS DEL ACCESS-ACCEPT (VLAN 110)</text>
+
+  <rect x="20" y="334" width="170" height="120" rx="10" class="caja"/><use href="#a101-lap" x="30" y="348" width="34" height="34" class="ico"/>
+  <text x="72" y="364" class="t t-b">Laptop</text><text x="72" y="382" class="t" style="font-size:12px">de Andrés</text>
+  <text x="34" y="420" class="t t-m" style="font-size:12px">ya puede pedir</text><text x="34" y="438" class="t t-m" style="font-size:12px">su dirección IP</text>
+  <rect x="290" y="308" width="360" height="184" rx="12" class="c-enl"/>
+  <text x="306" y="330" class="t t-b">SW-SEDE-3 · puerto 14</text>
+  <rect x="306" y="344" width="328" height="56" rx="8" class="caja"/>
+  <text x="320" y="366" class="t t-b" style="font-size:12px">Puerta no controlada: abierta</text>
+  <text x="320" y="386" class="t" style="font-size:12px">para reautenticar cuando haga falta</text>
+  <rect x="306" y="414" width="328" height="64" rx="8" class="caja" style="stroke:var(--good);stroke-width:1.6"/>
+  <text x="320" y="436" class="t t-b" style="font-size:12px;fill:var(--good)">Puerta controlada: abierta</text>
+  <text x="320" y="456" class="t" style="font-size:12px">en la VLAN 110, con el filtro de empleados</text>
+  <rect x="760" y="334" width="180" height="120" rx="10" class="c-red"/>
+  <text x="776" y="362" class="t t-b">VLAN 110</text><text x="776" y="382" class="t" style="font-size:12px">empleados</text>
+  <text x="776" y="412" class="t" style="font-size:12px">DHCP, sistemas</text><text x="776" y="430" class="t" style="font-size:12px">internos, Internet</text>
+  <line x1="190" y1="446" x2="304" y2="446" class="ln s-red" style="stroke-width:2.4" marker-end="url(#a101-red)"/>
+  <line x1="636" y1="446" x2="758" y2="420" class="ln s-red" style="stroke-width:2.4" marker-end="url(#a101-red)"/>
+  <text x="200" y="438" class="t k-red t-b" style="font-size:12px">tráfico</text>
+</svg></div><figcaption><b>Un puerto, dos puertas.</b> A la izquierda, la laptop con su suplicante. En el centro, el switch <code>SW-SEDE-3</code>, con el puerto 14 dibujado como dos puertas: arriba, la puerta no controlada, siempre abierta, por la que solo pasa EAPOL; abajo, la puerta controlada, cerrada con un candado, por la que pasaría todo lo demás (DHCP, la web, el correo). A la derecha, <code>aaa-1</code>, al que el switch le pasa la conversación por RADIUS. Abajo, el mismo puerto después de un Access-Accept: la puerta controlada abierta y conectada a la VLAN 110 de empleados.</figcaption></figure></section>
+<section><h2>EAPOL: EAP sobre la red local, antes de tener dirección IP</h2><div class="prose"><p>Hay un problema de huevo y gallina. Para autenticarse, la laptop tiene que conversar; pero la laptop todavía no tiene dirección IP, porque para pedirla tendría que pasar por la puerta cerrada. 802.1X lo resuelve con <b>EAPOL</b> (<i>EAP over LAN</i>, EAP sobre la red local): EAP metido directamente en tramas Ethernet o Wi-Fi, sin IP de por medio. Las tramas EAPOL se reconocen por su <b>tipo de trama</b> (<i>EtherType</i>) <code>0x888E</code> y van dirigidas a una dirección especial, <code>01:80:C2:00:00:03</code>, que los switches no reenvían: la conversación se queda entre la laptop y el primer equipo de red.</p><p>EAPOL tiene pocos tipos de mensaje, y con ellos alcanza:</p><div class="tbl"><table><thead><tr><th>Tipo</th><th>Nombre</th><th>Para qué</th></tr></thead><tbody><tr><td>0</td><td>EAPOL-Packet</td><td>Lleva un mensaje EAP adentro: identidad, método, éxito o fracaso</td></tr><tr><td>1</td><td>EAPOL-Start</td><td>El suplicante dice «estoy aquí, autentícame», sin esperar a que le pregunten</td></tr><tr><td>2</td><td>EAPOL-Logoff</td><td>El suplicante dice «me voy»; el autenticador cierra la puerta</td></tr><tr><td>3</td><td>EAPOL-Key</td><td>Lleva las claves: el saludo de cuatro pasos del Wi-Fi</td></tr><tr><td>5</td><td>EAPOL-MKA</td><td>Las claves de MACsec, el cifrado del cable (no lo usa la sede)</td></tr></tbody></table></div><p>La conversación completa junta lo de los capítulos anteriores: EAPOL entre la laptop y el punto de acceso, RADIUS entre el punto de acceso y <code>aaa-1</code>, y al final la clave y la VLAN.</p></div><figure class="fig fig-flujo" id="10-diagrama-2"><div class="lienzo"><svg viewBox="0 0 1000 640" style="min-width:780px" role="img" aria-label="Flujo de 802.1X en el Wi-Fi de la sede. Uno: la laptop se asocia a FibraEjemplo-Sede. Dos: manda EAPOL-Start. Tres y cuatro: el punto de acceso pide la identidad, la laptop contesta anonymous@fibraejemplo.example y el punto de acceso arma un Access-Request para aaa-1. Cinco: varias rondas de EAP-TLS, en EAPOL de un lado y en Access-Challenge y Access-Request del otro. Seis: aaa-1 contesta Access-Accept con la VLAN 110 y la clave MSK cifrada. Siete: el punto de acceso entrega el EAP-Success. Ocho: los cuatro mensajes EAPOL-Key del saludo de cuatro pasos. Nueve: se abre la puerta controlada y la laptop pide su dirección al servidor DHCP de la VLAN">
+  <defs>
+    <marker id="a102-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a102-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <g>
+    <rect x="30" y="14" width="140" height="50" rx="10" class="caja"/><text x="100" y="36" text-anchor="middle" class="t t-b">Laptop</text><text x="100" y="54" text-anchor="middle" class="t t-m" style="font-size:12px">suplicante</text>
+    <rect x="260" y="14" width="140" height="50" rx="10" class="c-enl"/><text x="330" y="36" text-anchor="middle" class="t t-b">AP-SEDE-07</text><text x="330" y="54" text-anchor="middle" class="t" style="font-size:12px">autenticador</text>
+    <rect x="490" y="14" width="140" height="50" rx="10" class="c-apl"/><text x="560" y="36" text-anchor="middle" class="t t-b">aaa-1</text><text x="560" y="54" text-anchor="middle" class="t" style="font-size:12px">servidor</text>
+    <rect x="690" y="14" width="140" height="50" rx="10" class="caja"/><text x="760" y="36" text-anchor="middle" class="t t-b">DHCP</text><text x="760" y="54" text-anchor="middle" class="t t-m" style="font-size:12px">de la VLAN 110</text>
+    <line x1="100" y1="64" x2="100" y2="610" class="vida"/><line x1="330" y1="64" x2="330" y2="610" class="vida"/><line x1="560" y1="64" x2="560" y2="610" class="vida"/><line x1="760" y1="64" x2="760" y2="610" class="vida"/>
+  </g>
+  <g class="t" style="font-size:12px">
+    <line x1="100" y1="100" x2="326" y2="100" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <line x1="330" y1="112" x2="104" y2="112" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <text x="110" y="94">① asociación 802.11 (sin cifrar)</text>
+
+    <line x1="100" y1="150" x2="326" y2="150" class="ln s-enl" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <text x="110" y="144">② <tspan class="t-b">EAPOL-Start</tspan></text>
+
+    <line x1="330" y1="186" x2="104" y2="186" class="ln s-enl" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <text x="110" y="180">③ Request/Identity</text>
+    <line x1="100" y1="222" x2="326" y2="222" class="ln s-enl" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <text x="110" y="216">④ <tspan class="t-mono" style="font-size:11px">anonymous@fibraejemplo…</tspan></text>
+    <line x1="330" y1="230" x2="556" y2="230" class="ln s-apl" style="stroke-width:2" marker-end="url(#a102-apl)"/>
+    <text x="350" y="248">Access-Request</text>
+
+    <line x1="560" y1="280" x2="334" y2="280" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a102-apl)"/>
+    <line x1="330" y1="288" x2="104" y2="288" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a102-enl)"/>
+    <line x1="100" y1="312" x2="326" y2="312" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a102-enl)"/>
+    <line x1="330" y1="320" x2="556" y2="320" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a102-apl)"/>
+    <text x="110" y="274">⑤ rondas de EAP-TLS</text>
+    <text x="350" y="274">Access-Challenge</text>
+    <text x="350" y="338">Access-Request</text>
+    <text x="110" y="336" class="t-m">(se repite 6 a 9 veces)</text>
+
+    <line x1="560" y1="380" x2="334" y2="380" class="ln s-apl" style="stroke-width:3" marker-end="url(#a102-apl)"/>
+    <text x="350" y="374" class="t-b">⑥ Access-Accept</text>
+    <text x="350" y="396">VLAN 110 + MSK cifrada</text>
+
+    <line x1="330" y1="420" x2="104" y2="420" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a102-enl)"/>
+    <text x="110" y="414">⑦ <tspan class="t-b">EAP-Success</tspan></text>
+
+    <line x1="330" y1="458" x2="104" y2="458" class="ln s-enl" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <line x1="100" y1="478" x2="326" y2="478" class="ln s-enl" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <line x1="330" y1="498" x2="104" y2="498" class="ln s-enl" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <line x1="100" y1="518" x2="326" y2="518" class="ln s-enl" style="stroke-width:2" marker-end="url(#a102-enl)"/>
+    <text x="350" y="474" class="t-b">⑧ EAPOL-Key ×4</text>
+    <text x="350" y="492">saludo de cuatro pasos</text>
+    <text x="350" y="508">con la PMK que salió de la MSK</text>
+
+    <line x1="100" y1="566" x2="756" y2="566" class="ln s-apl" style="stroke-width:2" marker-end="url(#a102-apl)"/>
+    <line x1="760" y1="586" x2="104" y2="586" class="ln s-apl" style="stroke-width:2" marker-end="url(#a102-apl)"/>
+    <text x="110" y="560">⑨ puerta controlada abierta: DHCP, ya cifrado</text>
+  </g>
+  <g class="t t-xs t-b">
+    <path d="M870 92v30" class="ln s-enl" style="stroke-width:3"/><text x="882" y="104" class="k-enl">ASOCIACIÓN</text><text x="882" y="118" class="t-m">sin claves</text>
+    <path d="M870 140v300" class="ln s-apl" style="stroke-width:3"/><text x="882" y="270" class="k-apl">AUTENTICACIÓN</text><text x="882" y="284" class="t-m">802.1X: EAPOL</text><text x="882" y="298" class="t-m">y RADIUS</text>
+    <path d="M870 452v72" class="ln s-enl" style="stroke-width:3"/><text x="882" y="484" class="k-enl">CLAVES</text><text x="882" y="498" class="t-m">2 idas y vueltas</text>
+    <path d="M870 556v36" class="ln s-red" style="stroke-width:3"/><text x="882" y="572" class="k-red">RED</text><text x="882" y="586" class="t-m">recién ahora, IP</text>
+  </g>
+  <text x="500" y="630" text-anchor="middle" class="t t-m" style="font-size:12px">Verde: tramas de la red local (802.11 y EAPOL). Rosado: RADIUS y DHCP.</text>
+</svg></div><figcaption><b>802.1X en el Wi-Fi de la sede, de la asociación a la dirección IP.</b> Cuatro participantes: la laptop de Andrés, <code>AP-SEDE-07</code>, <code>aaa-1</code> y el servidor DHCP de la VLAN; el tiempo corre hacia abajo. ① La laptop se asocia a la red <code>FibraEjemplo-Sede</code> (802.11, sin cifrar todavía). ② Manda un EAPOL-Start. ③ y ④ Pedido y respuesta de identidad, y el punto de acceso arma el Access-Request. ⑤ Las rondas del método (EAP-TLS) en EAPOL de un lado y en Access-Challenge del otro. ⑥ <code>aaa-1</code> contesta Access-Accept con la VLAN y la clave maestra (MSK) cifrada. ⑦ El punto de acceso entrega el EAP-Success. ⑧ Los cuatro mensajes EAPOL-Key del saludo de cuatro pasos. ⑨ Recién ahora se abre la puerta controlada y la laptop pide su dirección por DHCP. A la derecha, las fases: asociación, autenticación, claves y red.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira cómo se autentica tu Wi-Fi</h3></div><p>Vas a pedirle a tu sistema operativo el detalle de la red Wi-Fi a la que estás conectado, sin cambiar nada. Si tu computadora tiene Wi-Fi y estás en tu casa, verás una red con contraseña; si estás en una oficina o en una universidad, probablemente una red con 802.1X.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>netsh wlan show interfaces</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>netsh wlan show profiles</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>system_profiler SPAirPortDataType</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>nmcli -f NAME,TYPE,DEVICE connection show --active</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>nmcli -f 802-11-wireless-security.key-mgmt,802-1x.eap,802-1x.anonymous-identity connection show "NOMBRE-DE-LA-RED"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Busca la línea de autenticación o seguridad: en Windows, <i>Autenticación</i>; en macOS, <i>Security</i>; en Linux, <code>key-mgmt</code>.</span></li><li><span>En Windows, <code>show profiles</code> lista las redes que tu equipo recuerda: fíjate si alguna dice algo distinto de una clave compartida.</span></li><li><span>En Linux, cambia <code>NOMBRE-DE-LA-RED</code> por el nombre que te dio el primer comando.</span></li></ol><p><b>Qué observar:</b> en una red de casa verás «WPA2-Personal», «WPA3-Personal» o, en Linux, <code>wpa-psk</code> o <code>sae</code>: todos los equipos usan la misma contraseña. En una red con 802.1X verás «WPA2-Enterprise» o «WPA3-Enterprise» (<code>wpa-eap</code> en Linux) y, si la red está bien configurada, el método EAP (<code>tls</code>, <code>peap</code> o <code>ttls</code>) y una identidad anónima. La palabra <i>Enterprise</i> es la marca de que detrás hay EAP y un servidor RADIUS.</p></div></section>
+<section><h2>Wi-Fi WPA2 y WPA3-Enterprise: de la clave de EAP al saludo de cuatro pasos</h2><div class="prose"><p>En el Wi-Fi de una casa, todos los equipos comparten una contraseña. De ella sale una <b>clave maestra</b> (<i>Pairwise Master Key</i>, PMK) que es <b>la misma para todos</b>, y cada vez que un equipo se conecta, el router y el equipo hacen el <b>saludo de cuatro pasos</b> (<i>four-way handshake</i>) para fabricar con esa PMK una clave nueva solo para esa conexión. El capítulo <a href="https://aaramirez.github.io/telco/25-el-wi-fi-de-la-casa.html" target="_blank" rel="noopener">«El Wi-Fi de la casa»</a> de «Cómo funciona un telco» cuenta ese saludo, WPA2, WPA3 y SAE. Aquí solo importa la diferencia: con una contraseña compartida, <b>cualquiera que la conozca y capture el saludo de un compañero puede calcular su clave de cifrado</b> y leer su tráfico.</p><p><b>WPA2-Enterprise</b> y <b>WPA3-Enterprise</b> (<i>Wi-Fi Protected Access</i>, acceso protegido Wi-Fi; las certificaciones de la <b>Wi-Fi Alliance</b>, la asociación de fabricantes que certifica los equipos) cambian el origen de la PMK: ya no sale de una contraseña compartida, sale de <b>EAP</b>. Al final de cada EAP-TLS, PEAP o EAP-TTLS, la laptop y <code>aaa-1</code> tienen la misma MSK de 64 bytes, calculada por separado. <code>aaa-1</code> se la manda al punto de acceso en el Access-Accept, partida en dos atributos de fabricante de Microsoft, <code>MS-MPPE-Recv-Key</code> y <code>MS-MPPE-Send-Key</code>, y cifrada con el secreto RADIUS. Los dos lados toman los primeros 32 bytes de la MSK como PMK, y desde ahí el saludo de cuatro pasos es el mismo de siempre.</p><p>El saludo usa la PMK y dos números al azar, el <b>ANonce</b> del punto de acceso y el <b>SNonce</b> de la laptop, más las dos direcciones MAC, para fabricar la <b>PTK</b> (<i>Pairwise Transient Key</i>, clave transitoria de la pareja). La PTK se parte en tres: una clave para firmar los mensajes del saludo (<b>KCK</b>, <i>Key Confirmation Key</i>), otra para cifrar la entrega de la clave de grupo (<b>KEK</b>, <i>Key Encryption Key</i>) y la que cifra los datos (<b>TK</b>, <i>Temporal Key</i>). En el tercer mensaje, el punto de acceso entrega además la <b>GTK</b> (<i>Group Temporal Key</i>, clave temporal de grupo), la que se usa para los mensajes a todos.</p></div><figure class="fig fig-esquema" id="10-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:760px" role="img" aria-label="De dónde sale la clave de cada uno. A la izquierda, Wi-Fi con contraseña compartida: la contraseña de la red da una sola PMK para todos; los equipos A, B y C fabrican cada uno su PTK con el saludo de cuatro pasos, pero quien conozca la contraseña y vea el saludo de otro puede calcular su PTK. A la derecha, WPA2 o WPA3-Enterprise: Graciela, Daniela y Jorge hacen cada uno su EAP con aaa-1, que deja una MSK distinta para cada uno; de cada MSK salen los primeros 32 bytes como PMK y, con el saludo, la PTK partida en KCK, KEK y TK. Abajo, común a los dos: la GTK, la clave de grupo para los mensajes a todos">
+  <defs>
+    <marker id="a103-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+  </defs>
+  <rect x="20" y="20" width="430" height="390" rx="14" class="d-inet"/>
+  <text x="36" y="46" class="t t-b">Contraseña compartida (WPA2/WPA3-Personal)</text>
+  <rect x="510" y="20" width="430" height="390" rx="14" class="d-oper"/>
+  <text x="526" y="46" class="t t-b">WPA2 o WPA3-Enterprise (802.1X)</text>
+
+  <rect x="135" y="66" width="200" height="44" rx="8" class="caja"/>
+  <text x="235" y="93" text-anchor="middle" class="t" style="font-size:12px">contraseña de la red</text>
+  <line x1="235" y1="110" x2="235" y2="136" class="ln" marker-end="url(#a103-fl)"/>
+  <rect x="135" y="138" width="200" height="44" rx="8" class="c-tra"/>
+  <text x="235" y="165" text-anchor="middle" class="t t-b" style="font-size:12px">una sola PMK para todos</text>
+  <path d="M235 182 V200 M95 200 H375 M95 200 V222 M235 200 V222 M375 200 V222" class="ln" style="stroke-width:1.6"/>
+  <g class="t" style="font-size:12px">
+    <rect x="40" y="224" width="110" height="60" rx="8" class="caja"/><text x="95" y="248" text-anchor="middle" class="t-b">Equipo A</text><text x="95" y="268" text-anchor="middle">PTK propia</text>
+    <rect x="180" y="224" width="110" height="60" rx="8" class="caja"/><text x="235" y="248" text-anchor="middle" class="t-b">Equipo B</text><text x="235" y="268" text-anchor="middle">PTK propia</text>
+    <rect x="320" y="224" width="110" height="60" rx="8" class="caja"/><text x="375" y="248" text-anchor="middle" class="t-b">Equipo C</text><text x="375" y="268" text-anchor="middle">PTK propia</text>
+    <text x="36" y="320" class="k-warm t-b">El problema:</text>
+    <text x="36" y="340">quien usa el equipo B conoce la contraseña,</text>
+    <text x="36" y="358">captura el saludo del A (con sus dos números</text>
+    <text x="36" y="376">al azar) y calcula su PTK: puede leerlo.</text>
+    <text x="36" y="398" class="t-m">Si alguien se va, hay que cambiarla a todos.</text>
+  </g>
+
+  <g class="t" style="font-size:12px">
+    <rect x="530" y="66" width="120" height="44" rx="8" class="c-apl"/><text x="590" y="85" text-anchor="middle" class="t-b">EAP de Graciela</text><text x="590" y="101" text-anchor="middle">con aaa-1</text>
+    <rect x="665" y="66" width="120" height="44" rx="8" class="c-apl"/><text x="725" y="85" text-anchor="middle" class="t-b">EAP de Daniela</text><text x="725" y="101" text-anchor="middle">con aaa-1</text>
+    <rect x="800" y="66" width="120" height="44" rx="8" class="c-apl"/><text x="860" y="85" text-anchor="middle" class="t-b">EAP de Jorge</text><text x="860" y="101" text-anchor="middle">con aaa-1</text>
+    <line x1="590" y1="110" x2="590" y2="132" class="ln" marker-end="url(#a103-fl)"/><line x1="725" y1="110" x2="725" y2="132" class="ln" marker-end="url(#a103-fl)"/><line x1="860" y1="110" x2="860" y2="132" class="ln" marker-end="url(#a103-fl)"/>
+    <rect x="530" y="134" width="120" height="36" rx="8" class="caja"/><text x="590" y="157" text-anchor="middle">MSK 1 (64 B)</text>
+    <rect x="665" y="134" width="120" height="36" rx="8" class="caja"/><text x="725" y="157" text-anchor="middle">MSK 2 (64 B)</text>
+    <rect x="800" y="134" width="120" height="36" rx="8" class="caja"/><text x="860" y="157" text-anchor="middle">MSK 3 (64 B)</text>
+    <line x1="590" y1="170" x2="590" y2="190" class="ln" marker-end="url(#a103-fl)"/><line x1="725" y1="170" x2="725" y2="190" class="ln" marker-end="url(#a103-fl)"/><line x1="860" y1="170" x2="860" y2="190" class="ln" marker-end="url(#a103-fl)"/>
+    <rect x="530" y="192" width="120" height="36" rx="8" class="c-tra"/><text x="590" y="215" text-anchor="middle" class="t-b">PMK 1</text>
+    <rect x="665" y="192" width="120" height="36" rx="8" class="c-tra"/><text x="725" y="215" text-anchor="middle" class="t-b">PMK 2</text>
+    <rect x="800" y="192" width="120" height="36" rx="8" class="c-tra"/><text x="860" y="215" text-anchor="middle" class="t-b">PMK 3</text>
+    <text x="526" y="250" class="t-m">PMK = primeros 32 bytes de la MSK (48 en el modo de 192 bits)</text>
+    
+    <text x="526" y="274" class="t-m">saludo: PMK + ANonce + SNonce + las dos MAC → PTK</text>
+    <rect x="530" y="290" width="390" height="40" rx="8" class="c-enl"/>
+    <text x="546" y="315" class="t-b">PTK de Graciela</text>
+    <rect x="660" y="298" width="76" height="24" rx="5" class="caja"/><text x="698" y="315" text-anchor="middle">KCK</text>
+    <rect x="744" y="298" width="76" height="24" rx="5" class="caja"/><text x="782" y="315" text-anchor="middle">KEK</text>
+    <rect x="828" y="298" width="84" height="24" rx="5" class="caja"/><text x="870" y="315" text-anchor="middle" class="t-b">TK</text>
+    <text x="526" y="356">firma del saludo · cifra la GTK · cifra los datos</text>
+    <text x="526" y="380" class="t-b" style="fill:var(--good)">La clave de un empleado no sirve para leer a otro.</text>
+    <text x="526" y="398" class="t-m">Si alguien se va, se desactiva su cuenta y nada más.</text>
+  </g>
+
+  <rect x="20" y="432" width="920" height="64" rx="12" class="caja"/>
+  <text x="36" y="458" class="t t-b">Común a los dos: la GTK</text>
+  <text x="36" y="480" class="t" style="font-size:12px">La clave de grupo para los mensajes a todos (difusión). La entrega el punto de acceso en el tercer mensaje del saludo, cifrada con la KEK de cada uno.</text>
+</svg></div><figcaption><b>De dónde sale la clave de cada uno.</b> Dos columnas. A la izquierda, Wi-Fi con contraseña compartida: la contraseña de la red da una sola PMK para todos los equipos, y cada uno fabrica su PTK con el saludo; quien conozca la contraseña y vea el saludo de otro puede calcular su PTK. A la derecha, WPA2 o WPA3-Enterprise: cada persona hace su propio EAP con <code>aaa-1</code>, que deja una MSK distinta para cada una; de ahí sale su PMK, y de la PMK, con el saludo de cuatro pasos, su PTK (partida en KCK, KEK y TK). Abajo, común a los dos: la GTK, la clave de grupo que entrega el punto de acceso a todos.</figcaption></figure><div class="prose"><p>La consecuencia práctica es la que pedía Irene: <b>cada empleado termina con su propia clave</b>, y saber la clave de uno no sirve para leer a otro. Además, cuando una persona deja la empresa, se desactiva su cuenta o se revoca su certificado, y no hay que cambiar la contraseña del Wi-Fi a los otros 299.</p><p>Sigue la clave paso a paso. Elige a distintos empleados y compara.</p></div><div class="lab" id="10-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>De EAP a la clave del Wi-Fi</h3></div><p class="hint">Elige un empleado de la sede y sigue su clave: la MSK que deja EAP-TLS, la PMK que toman el punto de acceso y la laptop, los dos números al azar del saludo de cuatro pasos y la clave de cifrado que resulta. Cambia de empleado y mira que todo cambia. Después cambia a «contraseña compartida» y mira qué pasa con la PMK.</p><style>
+[id="10-lab-1"] .a10a-cad{display:grid;gap:8px;margin:10px 0}
+[id="10-lab-1"] .a10a-p{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--paper)}
+[id="10-lab-1"] .a10a-p b{display:block;font-family:var(--f-display);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+[id="10-lab-1"] .a10a-p code{display:block;font:500 .8rem/1.4 var(--f-mono);word-break:break-all;color:var(--ink);margin-top:2px}
+[id="10-lab-1"] .a10a-p.eap{border-left:4px solid var(--c-apl)}
+[id="10-lab-1"] .a10a-p.pmk{border-left:4px solid var(--c-tra)}
+[id="10-lab-1"] .a10a-p.non{border-left:4px solid var(--c-enl)}
+[id="10-lab-1"] .a10a-p.ptk{border-left:4px solid var(--accent)}
+[id="10-lab-1"] .a10a-p.igual{background:var(--warm-soft);border-color:var(--warm)}
+[id="10-lab-1"] .a10a-ptk{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin-top:4px}
+[id="10-lab-1"] .a10a-ptk span{border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:500 .76rem/1.35 var(--f-mono);word-break:break-all;background:var(--card)}
+[id="10-lab-1"] .a10a-ptk span i{display:block;font:600 .7rem var(--f-display);font-style:normal;color:var(--muted)}
+[id="10-lab-1"] .a10a-fl{text-align:center;color:var(--muted);font-size:.85rem;line-height:1}
+</style>
+<div class="opciones">
+  <label>Cómo se arma la clave maestra
+    <select id="a10a-modo">
+      <option value="eap">802.1X: cada uno hace EAP-TLS con aaa-1</option>
+      <option value="psk">Contraseña compartida para toda la sede</option>
+    </select></label>
+  <label>Empleado
+    <select id="a10a-emp">
+      <option value="graciela">Graciela (TI)</option>
+      <option value="daniela">Daniela (NOC)</option>
+      <option value="jorge">Jorge (técnico de campo)</option>
+      <option value="irene">Irene (seguridad)</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="a10a-otra" class="primary">Nueva conexión (otros números al azar)</button>
+  <button type="button" id="a10a-fijar">Guardar para comparar</button>
+</div>
+<div class="a10a-cad" id="a10a-cad" aria-live="polite"></div>
+<div class="readout texto" id="a10a-out" aria-live="polite"></div>
+<p class="hint">Simplificado: la MSK es inventada y la derivación usa HMAC-SHA-256 en lugar de la función exacta de 802.11i, pero la estructura es la misma: MSK → PMK → PTK (KCK, KEK y TK) con los dos números al azar y las dos direcciones MAC.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>El saludo de cuatro pasos después de EAP-TLS</h3></div><p>Usa la misma captura pública del capítulo 9 (<code>wpa-eap-tls.pcap.gz</code>, de la biblioteca de ejemplos de Wireshark). Si no la tienes, descárgala de nuevo. Solo abres un archivo.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -L -o wpa-eap-tls.pcap.gz https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/wpa-eap-tls.pcap.gz</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -L -o wpa-eap-tls.pcap.gz https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/wpa-eap-tls.pcap.gz</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Abre el archivo en Wireshark y escribe el filtro <code>eapol</code>.</span></li><li><span>Ubica el EAP-Success (trama 21) y las cuatro tramas EAPOL-Key que lo siguen (22 a 25).</span></li><li><span>En cada EAPOL-Key, abre <b>802.1X Authentication</b> y mira <i>Key Information</i>, <i>Key Nonce</i> y <i>Key MIC</i>.</span></li></ol><p><b>Qué observar:</b> el saludo empieza justo después del EAP-Success: sin EAP no hay PMK y sin PMK no hay saludo. El primer mensaje (del punto de acceso) trae un <i>Key Nonce</i> lleno, el ANonce, y el <i>Key MIC</i> en ceros, porque todavía no hay clave para firmar; el segundo trae el SNonce de la laptop y ya viene firmado; el tercero tiene las banderas <i>Install</i> y <i>Encrypted Key Data</i>, porque lleva la GTK cifrada con la KEK; el cuarto es la confirmación. Lo que sigue en la captura va cifrado con la TK: Wireshark lo muestra como datos protegidos, salvo que le des la clave. Los números de trama pueden variar si abres el archivo con otro filtro activo.</p></div></section>
+<section><h2>WPA3-Enterprise de 192 bits y el roaming rápido entre puntos de acceso</h2><div class="prose"><p>WPA3-Enterprise tiene tres modos. El más común, <b>WPA3-Enterprise</b> a secas, es WPA2-Enterprise con dos obligaciones nuevas: la <b>protección de las tramas de gestión</b> (<i>Protected Management Frames</i>, PMF), que impide que un atacante desconecte equipos con tramas falsas de «adiós», y la validación del certificado del servidor que vimos en el capítulo 9. El <b>modo de transición</b> deja convivir equipos viejos y nuevos en la misma red. Y el <b>modo de 192 bits</b> (<i>WPA3-Enterprise 192-bit</i>) sube todo un escalón para organizaciones con requisitos altos, como gobiernos o bancos: obliga a usar EAP-TLS con curvas elípticas de 384 bits o RSA de 3.072 bits o más, cifra con <b>GCMP-256</b> y firma con HMAC-SHA-384. En ese modo la PMK sale de los primeros 48 bytes de la MSK en lugar de 32. Para la sede de Fibra Ejemplo, Irene elige WPA3-Enterprise normal con modo de transición mientras quedan laptops viejas.</p><p>El otro tema de este escalón es el <b>roaming</b> (itinerancia): Graciela camina por el pasillo con una videollamada abierta y su teléfono pasa de <code>AP-SEDE-07</code> a <code>AP-SEDE-08</code>. En una casa, cambiar de nodo cuesta repetir el saludo de cuatro pasos, unas decenas de milisegundos. En la sede, si cada cambio repitiera el EAP-TLS completo con <code>aaa-1</code>, serían diez o más idas y vueltas hasta el servidor, y la llamada se cortaría. Hay tres formas de evitarlo:</p><ul><li><b>Cache de PMK</b> (<i>PMK caching</i>): si el teléfono vuelve a un punto de acceso por el que ya pasó, los dos recuerdan la PMK y saltan directo al saludo de cuatro pasos.</li><li><b>Cache oportunista</b> (<i>Opportunistic Key Caching</i>, OKC): el controlador de los puntos de acceso comparte la PMK entre todos ellos, así que basta haberse autenticado en uno. No es una norma del IEEE, pero la implementan muchos fabricantes.</li><li><b>802.11r</b> (<i>Fast BSS Transition</i>, transición rápida): la norma que prepara las claves de antemano en los puntos de acceso vecinos, de modo que el cambio no repite ni el EAP ni el saludo completo. «Cómo funciona un telco» lo cuenta para la casa; en la empresa es lo que hace posible una llamada de voz por Wi-Fi caminando por el edificio.</li></ul></div></section>
+<section><h2>El puerto del switch: uno o varios equipos por puerto</h2><div class="prose"><p>En el cable las cosas parecen más simples, porque una toma de pared es un solo puerto del switch. Pero detrás de una toma puede haber más de un equipo: el caso típico es el <b>teléfono IP</b>, que tiene un pequeño switch adentro y una segunda toma por la que se conecta la computadora del escritorio. Si el puerto solo admite un equipo, ¿quién entra?</p><p>Los switches ofrecen varios <b>modos de anfitrión</b> (<i>host modes</i>), con nombres que cambian según el fabricante pero ideas comunes:</p><ul><li><b>Un solo equipo</b> (<i>single-host</i>): el primero que se autentica es el único que puede usar el puerto. Si aparece otra dirección MAC, el switch la bloquea o cierra el puerto. Es el más estricto.</li><li><b>Varios equipos con el primero</b> (<i>multi-host</i>): el primero se autentica y, desde ahí, el puerto queda abierto para cualquiera que venga detrás. Es cómodo y débil: alguien con un switch pequeño puede colgarse del equipo autenticado.</li><li><b>Un dominio de datos y uno de voz</b> (<i>multi-domain</i>): un equipo en la VLAN de voz (el teléfono) y uno en la de datos (la computadora), cada uno con su propia autenticación.</li><li><b>Cada equipo con su autenticación</b> (<i>multi-auth</i>): todos los que se conecten detrás del puerto se autentican por separado, cada uno con su VLAN o sus permisos.</li></ul><p>En la sede, Graciela usa el modo de datos y voz en los escritorios. El teléfono IP aprende cuál es la VLAN de voz por <b>LLDP-MED</b> (<i>Link Layer Discovery Protocol, Media Endpoint Discovery</i>, el protocolo con que los equipos de una red local se presentan entre sí), se autentica y entra a la VLAN 150 de voz; la computadora de atrás hace su propio 802.1X y entra a la VLAN de su grupo. El servidor distingue al teléfono porque su respuesta trae un atributo del fabricante que dice «esto es voz».</p></div></section>
+<section><h2>MAB: lo que no sabe hacer 802.1X, y por qué una MAC no es una identidad</h2><div class="prose"><p>La impresora del piso 3 no tiene suplicante. Tampoco las cámaras de seguridad, el control de acceso de las puertas, el aire acondicionado del centro de datos ni el reloj de marcar entrada. Si el puerto exige 802.1X, ninguno de esos equipos entra. Para ellos los switches tienen <b>MAB</b> (<i>MAC Authentication Bypass</i>, autenticación por dirección MAC, el nombre que popularizó Cisco y que hoy usan casi todos): si el equipo no contesta EAPOL, el switch toma su <b>dirección MAC</b>, el número de 48 bits grabado en su tarjeta de red, y se la presenta a RADIUS como si fuera un usuario.</p></div><figure class="fig fig-flujo" id="10-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:760px" role="img" aria-label="Flujo de MAB para la impresora del piso 3. Uno: la impresora se conecta y manda un pedido DHCP que el switch no deja pasar. Dos: el switch le pide la identidad por EAPOL tres veces, unos 30 segundos cada una, y no recibe respuesta. Tres: el switch toma la MAC de la primera trama, a0-b1-c2-d3-e4-f5. Cuatro: manda un Access-Request a aaa-1 con esa MAC como usuario y como contraseña. Cinco: aaa-1 la encuentra en su lista de equipos registrados y contesta Access-Accept con la VLAN 140 y el filtro solo-impresion. Seis: el switch abre el puerto. Abajo, en naranja, la advertencia: la contraseña que viajó es la misma MAC, que cualquiera puede leer">
+  <defs>
+    <marker id="a104-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a104-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <rect x="50" y="14" width="190" height="50" rx="10" class="caja"/><text x="145" y="36" text-anchor="middle" class="t t-b">Impresora del piso 3</text><text x="145" y="54" text-anchor="middle" class="t t-m" style="font-size:12px">sin suplicante</text>
+  <rect x="330" y="14" width="190" height="50" rx="10" class="c-enl"/><text x="425" y="36" text-anchor="middle" class="t t-b">SW-SEDE-3</text><text x="425" y="54" text-anchor="middle" class="t" style="font-size:12px">puerto 22</text>
+  <rect x="610" y="14" width="190" height="50" rx="10" class="c-apl"/><text x="705" y="36" text-anchor="middle" class="t t-b">aaa-1</text><text x="705" y="54" text-anchor="middle" class="t" style="font-size:12px">equipos registrados</text>
+  <line x1="145" y1="64" x2="145" y2="470" class="vida"/><line x1="425" y1="64" x2="425" y2="470" class="vida"/><line x1="705" y1="64" x2="705" y2="470" class="vida"/>
+  <g class="t" style="font-size:12px">
+    <line x1="145" y1="104" x2="400" y2="104" class="ln" style="stroke-width:2"/><path d="M410 98 l12 12 M422 98 l-12 12" class="ln" style="stroke:var(--warm);stroke-width:2.4"/>
+    <text x="155" y="98">① pedido DHCP · el switch lo descarta</text>
+    <line x1="425" y1="146" x2="149" y2="146" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a104-enl)"/>
+    <line x1="425" y1="170" x2="149" y2="170" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a104-enl)"/>
+    <line x1="425" y1="194" x2="149" y2="194" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a104-enl)"/>
+    <text x="155" y="140">② EAPOL Request/Identity · sin respuesta</text>
+    <text x="155" y="214" class="t-m">tres intentos de unos 30 s cada uno</text>
+    <rect x="440" y="226" width="240" height="44" rx="8" class="caja"/>
+    <text x="452" y="244">③ toma la MAC de la primera trama:</text>
+    <text x="452" y="262" class="t-mono t-b">a0-b1-c2-d3-e4-f5</text>
+    <line x1="425" y1="300" x2="701" y2="300" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a104-apl)"/>
+    <text x="435" y="294">④ <tspan class="t-b">Access-Request</tspan></text>
+    <text x="435" y="318" class="t-mono" style="font-size:11px">User-Name = a0-b1-c2-d3-e4-f5</text>
+    <text x="435" y="334" class="t-mono" style="font-size:11px">User-Password = a0-b1-c2-d3-e4-f5</text>
+    <line x1="705" y1="370" x2="429" y2="370" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a104-apl)"/>
+    <text x="435" y="364">⑤ <tspan class="t-b">Access-Accept</tspan></text>
+    <text x="435" y="388">VLAN 140 · filtro <tspan class="t-mono">solo-impresion</tspan></text>
+    <line x1="425" y1="426" x2="149" y2="426" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a104-enl)"/>
+    <text x="155" y="420">⑥ puerto abierto: la impresora pide su dirección</text>
+  </g>
+  <g class="t t-xs t-b">
+    <path d="M850 96v120" class="ln s-enl" style="stroke-width:3"/><text x="862" y="150" class="k-enl">ESPERA</text><text x="862" y="164" class="t-m">hasta 90 s</text>
+    <path d="M850 230v170" class="ln s-apl" style="stroke-width:3"/><text x="862" y="310" class="k-apl">MAB</text><text x="862" y="324" class="t-m">1 ida y vuelta</text>
+  </g>
+  <rect x="50" y="486" width="860" height="56" rx="10" class="caja" style="stroke:var(--warm);stroke-width:1.6"/>
+  <text x="66" y="510" class="t t-b k-warm" style="font-size:12px">Una MAC no es una identidad</text>
+  <text x="66" y="530" class="t" style="font-size:12px">La «contraseña» es la misma MAC: está en la etiqueta de la impresora y en cada trama. MAB reconoce, no autentica; por eso va a una VLAN mínima.</text>
+</svg></div><figcaption><b>MAB para la impresora del piso 3.</b> Tres participantes: la impresora, el switch <code>SW-SEDE-3</code> y <code>aaa-1</code>; el tiempo corre hacia abajo. ① La impresora se conecta y empieza a mandar tramas (por ejemplo, un pedido DHCP), que el switch no deja pasar. ② El switch le pide la identidad por EAPOL, una, dos, tres veces, y no recibe respuesta. ③ Pasado el tiempo de espera, el switch toma la MAC de la primera trama, <code>a0-b1-c2-d3-e4-f5</code>. ④ Manda un Access-Request con esa MAC como usuario y como contraseña. ⑤ <code>aaa-1</code> la busca en su lista de equipos registrados y contesta Access-Accept con la VLAN 140 de impresoras y el filtro <code>solo-impresion</code>. ⑥ El switch abre el puerto. Abajo, en naranja: lo que viajó como «contraseña» es la misma MAC, que cualquiera puede leer en una etiqueta o en una captura.</figcaption></figure><div class="prose"><p>En la sede, la impresora del piso 3 está registrada en <code>aaa-1</code> con su MAC, <code>a0-b1-c2-d3-e4-f5</code>, en el grupo de impresoras: VLAN 140 y un filtro que solo deja hablar con el servidor de impresión. Funciona, y es necesario. Pero hay que decirlo claro: <b>una dirección MAC no es una identidad</b>. Está impresa en una etiqueta debajo de la impresora, viaja en claro en cada trama y cualquier laptop puede copiarla con un comando. MAB no autentica: <b>reconoce</b>. Por eso los equipos que entran por MAB van siempre a VLAN propias con permisos mínimos.</p><p>La defensa que acompaña a MAB es el <b>perfilado de equipos</b> (<i>device profiling</i>): el switch o la plataforma de control de acceso observan cómo se comporta el equipo y lo comparan con lo que dice ser. Una impresora pide su dirección con un conjunto de opciones DHCP propio de impresoras, se presenta por LLDP como impresora y su fabricante coincide con los primeros tres bytes de su MAC. Una laptop con Windows pide la dirección con otras opciones, abre conexiones a servidores de actualizaciones y tiene otro navegador. Si la MAC de la impresora aparece en un equipo que se comporta como laptop, la red la manda a cuarentena con un CoA.</p><p>Prueba el ataque en un laboratorio simulado: la impresora y la laptop existen solo en la página.</p></div><div class="lab" id="10-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Falsifica la MAC</h3></div><p class="hint">Copia la dirección MAC de la impresora del piso 3 en una laptop y conéctala a otro puerto. Mira qué obtiene con MAB solo, con perfilado de equipos y con la impresora todavía conectada. Fíjate en qué dato delata a la laptop.</p><style>
+[id="10-lab-2"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="10-lab-2"] .a10b-box{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="10-lab-2"] .a10b-sw{fill:var(--c-enl-s);stroke:var(--c-enl);stroke-width:1.5}
+[id="10-lab-2"] .a10b-t{fill:var(--ink);font-size:13px}
+[id="10-lab-2"] .a10b-tb{fill:var(--ink);font-size:13px;font-weight:700}
+[id="10-lab-2"] .a10b-ts{fill:var(--muted);font-size:12px}
+[id="10-lab-2"] .a10b-mono{font-family:var(--f-mono);font-size:11px;fill:var(--ink)}
+[id="10-lab-2"] .a10b-vlan{stroke-width:1.8}
+[id="10-lab-2"] .a10b-ok{fill:var(--good-soft);stroke:var(--good)}
+[id="10-lab-2"] .a10b-mal{fill:var(--warm-soft);stroke:var(--warm)}
+[id="10-lab-2"] .a10b-gris{fill:var(--grid);stroke:var(--line)}
+[id="10-lab-2"] .a10b-ln{stroke:var(--muted);stroke-width:2;fill:none}
+[id="10-lab-2"] .a10b-alerta{fill:var(--warm);font-size:12px;font-weight:700}
+[id="10-lab-2"] table.tbl td.dif{color:var(--warm);font-weight:600}
+[id="10-lab-2"] table.tbl{font-size:.86rem}
+[id="10-lab-2"] .a10b-chk{display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0}
+[id="10-lab-2"] .a10b-chk label{display:flex;gap:6px;align-items:center;font-size:.92rem}
+</style>
+<div class="opciones">
+  <label>Qué tiene configurado la red
+    <select id="a10b-def">
+      <option value="mab">MAB solo</option>
+      <option value="perf">MAB con perfilado de equipos</option>
+      <option value="dup">MAB con perfilado y alerta de MAC repetida</option>
+    </select></label>
+</div>
+<div class="a10b-chk">
+  <label><input type="checkbox" id="a10b-copia" checked> La laptop copia la MAC de la impresora</label>
+  <label><input type="checkbox" id="a10b-imp" checked> La impresora sigue conectada en su puerto</label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a10b-svg" viewBox="0 0 600 250" role="img" aria-label="El switch SW-SEDE-3 con la impresora en el puerto 22 y la laptop del atacante en el puerto 9, y la VLAN en que termina cada una"></svg></div>
+<div class="readout texto" id="a10b-out" aria-live="polite"></div>
+<div style="overflow-x:auto"><table class="tbl" id="a10b-tab"></table></div>
+<p class="hint">Laboratorio simulado: la impresora, la laptop y el switch existen solo en esta página. Las listas de opciones DHCP son ejemplos típicos de cada tipo de equipo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>MAB y perfilado contra el servidor de ejemplo</h3></div><p>Vas a usar el proyecto de ejemplo del curso (<code>aaa-ejemplo</code>, que se descarga de la portada del curso, con su entorno de Python instalado como dice su <code>README.md</code>) para hacer, en tu propia computadora, lo que hace el switch <code>SW-SEDE-3</code> con 802.1X y con MAB. El cliente <code>radclient</code> del proyecto se presenta ante el servidor como si fuera el switch. Todo corre en <code>127.0.0.1</code> y los secretos son de laboratorio. Abre dos terminales en la carpeta <code>aaa-ejemplo</code>, con el entorno activado.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m radius.servidor</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth rodrigo rodrigo-lab-2026 --nas SW-SEDE-3</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth a0-b1-c2-d3-e4-f5 a0-b1-c2-d3-e4-f5 --nas SW-SEDE-3 --mac A0-B1-C2-D3-E4-F5</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth 02-99-88-77-66-55 02-99-88-77-66-55 --nas SW-SEDE-3 --mac 02-99-88-77-66-55</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.servidor --perfilado</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth a0-b1-c2-d3-e4-f5 a0-b1-c2-d3-e4-f5 --nas SW-SEDE-3 --mac A0-B1-C2-D3-E4-F5 --atributo W-Perfil-Equipo=laptop-windows</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la primera terminal, arranca el servidor <code>aaa-1</code> con la primera línea y déjalo corriendo.</span></li><li><span>En la segunda, corre las tres líneas siguientes: una persona, la impresora del piso 3 por MAB (usuario y contraseña son su MAC) y un equipo cuya MAC no está registrada.</span></li><li><span>Detén el servidor con Ctrl+C y arráncalo con <code>--perfilado</code>.</span></li><li><span>Corre la última línea: la MAC de la impresora, pero el switch dice, con un atributo de la marca W, que el equipo parece una laptop con Windows.</span></li></ol><p><b>Qué observar:</b> Rodrigo entra a la VLAN 120 del NOC; la impresora, a la VLAN 140 con el filtro <code>solo-impresion</code>; el equipo desconocido recibe un Access-Reject, y el switch lo mandaría a la VLAN de invitados. Con el perfilado activo, la misma MAC y la misma «contraseña» terminan en la VLAN 999 de cuarentena: el servidor comparó lo que esperaba de esa cuenta con lo que vio el switch. Si repites la última línea con el servidor sin <code>--perfilado</code>, la laptop entra a la VLAN de impresoras como si fuera la impresora: eso es MAB solo. El proyecto trae también <code>python -m eap.claves_wifi</code>, que recorre en la terminal el camino de la MSK a la clave de cifrado, como el laboratorio de arriba.</p></div></section>
+<section><h2>VLAN de invitados, de cuarentena y la regla de respaldo cuando RADIUS no responde</h2><div class="prose"><p>Un puerto con 802.1X no tiene solo dos estados, abierto o cerrado. En la práctica tiene varios destinos posibles, y cada uno responde a una situación:</p><div class="tbl"><table><thead><tr><th>Situación</th><th>Qué hace el switch</th><th>En la sede</th></tr></thead><tbody><tr><td>Autenticación correcta</td><td>La VLAN y el filtro que diga la respuesta</td><td>110 empleados, 120 NOC, 130 TI y seguridad, 150 voz</td></tr><tr><td>Equipo sin suplicante, MAC registrada</td><td>MAB y la VLAN de su grupo</td><td>140 impresoras</td></tr><tr><td>Equipo sin suplicante ni MAC registrada</td><td><b>VLAN de invitados</b> (<i>guest VLAN</i>)</td><td>900 invitados, solo Internet, con portal</td></tr><tr><td>Autenticación fallida</td><td>Nada, o una <b>VLAN de fallo</b> (<i>auth-fail VLAN</i>) restringida</td><td>Nada: se rechaza</td></tr><tr><td>Equipo sospechoso</td><td><b>VLAN de cuarentena</b> por CoA (capítulo 6)</td><td>999 cuarentena</td></tr><tr><td>RADIUS no responde</td><td><b>Regla de respaldo</b> (<i>critical VLAN</i>): una VLAN mínima para que la gente trabaje</td><td>110 con el filtro básico</td></tr></tbody></table></div><p>La última fila merece atención, porque es la que decide qué pasa un mal día. Si <code>aaa-1</code> y <code>aaa-2</code> dejan de responder (una caída del centro de datos, un corte de la red de gestión, un certificado vencido), un switch sin regla de respaldo <b>deja a todos afuera</b>: los que ya estaban adentro siguen hasta que su sesión vence, pero cualquier equipo que se conecte de nuevo queda con el puerto cerrado. En una sede de 300 personas, eso es un incidente mayor a las 8 de la mañana.</p><p>La regla de respaldo dice: «si ningún servidor RADIUS contesta, pon los puertos nuevos en esta VLAN, con estos permisos, y cuando RADIUS vuelva, autentícalos otra vez». Es una decisión de riesgo, no técnica. Abrir de más un día de falla es mejor que dejar a todos afuera, pero solo si lo que queda abierto es mínimo y si la vuelta a la normalidad es automática. En la sede, Graciela configura la VLAN 110 con el filtro de empleados básico: nadie llega a la red de gestión mientras RADIUS esté caído. Los teléfonos ya autenticados siguen en la VLAN de voz, y las impresoras se quedan donde estaban.</p><p>Hay un detalle de tiempos que confunde a la mesa de ayuda. El switch espera la respuesta EAPOL del equipo varias veces, unos 30 segundos cada vez según la configuración típica, antes de concluir que el equipo no sabe 802.1X y pasar a MAB o a la VLAN de invitados. Una impresora puede tardar más de un minuto en tener red después de enchufarla. Se puede invertir el orden (MAB primero y 802.1X después) o acortar los tiempos, y cada opción tiene su costo.</p><p>Conecta cada tipo de equipo y prueba también qué pasa con RADIUS caído.</p></div><div class="lab" id="10-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Abre el puerto</h3></div><p class="hint">Conecta a un switch simulado de la sede una laptop con certificado, un teléfono IP con una computadora detrás, la impresora del piso 3 y un equipo desconocido. Mira qué método usa cada uno, cuánto tarda, a qué VLAN entra y qué ve RADIUS. Después apaga los dos servidores RADIUS y vuelve a conectar todo, con y sin regla de respaldo.</p><style>
+[id="10-lab-3"] svg{min-width:540px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="10-lab-3"] .a10c-t{fill:var(--ink);font-size:13px}
+[id="10-lab-3"] .a10c-tb{fill:var(--ink);font-size:13px;font-weight:700}
+[id="10-lab-3"] .a10c-ts{fill:var(--muted);font-size:12px}
+[id="10-lab-3"] .a10c-fila{fill:var(--paper);stroke:var(--line);stroke-width:1}
+[id="10-lab-3"] .a10c-eje{stroke:var(--line);stroke-width:1}
+[id="10-lab-3"] .a10c-bar{fill:var(--accent)}
+[id="10-lab-3"] .a10c-bar.lento{fill:var(--warm)}
+[id="10-lab-3"] .a10c-v{stroke-width:1.5}
+[id="10-lab-3"] .a10c-v.ok{fill:var(--c-red-s);stroke:var(--c-red)}
+[id="10-lab-3"] .a10c-v.inv{fill:var(--grid);stroke:var(--line)}
+[id="10-lab-3"] .a10c-v.resp{fill:var(--warm-soft);stroke:var(--warm)}
+[id="10-lab-3"] .a10c-v.cerr{fill:var(--card);stroke:var(--warm);stroke-dasharray:4 3}
+[id="10-lab-3"] .a10c-chk{display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0}
+[id="10-lab-3"] .a10c-chk label{display:flex;gap:6px;align-items:center;font-size:.92rem}
+</style>
+<div class="btns" id="a10c-btns">
+  <button type="button" data-d="lap" aria-pressed="false">Laptop con certificado</button>
+  <button type="button" data-d="tel" aria-pressed="false">Teléfono IP con PC detrás</button>
+  <button type="button" data-d="imp" aria-pressed="false">Impresora del piso 3</button>
+  <button type="button" data-d="des" aria-pressed="false">Equipo desconocido</button>
+  <button type="button" id="a10c-todos">Desconectar todo</button>
+</div>
+<div class="a10c-chk">
+  <label><input type="checkbox" id="a10c-caido"> aaa-1 y aaa-2 no responden</label>
+  <label><input type="checkbox" id="a10c-resp" checked> Regla de respaldo configurada (VLAN 110, filtro básico)</label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a10c-svg" viewBox="0 0 640 330" role="img" aria-label="Los cuatro puertos del switch con el equipo conectado, el método, el tiempo hasta tener red y la VLAN"></svg></div>
+<div class="readout texto" id="a10c-out" aria-live="polite"></div>
+<p class="hint">Tiempos de ejemplo: tres esperas de EAPOL de 30 s antes de probar MAB y tres intentos de 5 s antes de dar por caído a RADIUS. Cada fabricante tiene sus valores y se pueden cambiar.</p></div></section>
+<section><h2>Control de acceso a la red: perfiles, postura y CoA</h2><div class="prose"><p>802.1X responde a la pregunta «¿quién eres?». Una empresa quiere saber más antes de abrir la puerta: ¿qué equipo es?, ¿es de la empresa?, ¿tiene el antivirus al día?, ¿el sistema operativo tiene los parches?, ¿desde qué piso y a qué hora se conecta? Juntar esas respuestas y decidir con ellas es el trabajo del <b>control de acceso a la red</b> (<i>Network Access Control</i>, NAC).</p><p>Una plataforma NAC es, en el fondo, un servidor RADIUS con tres capacidades más:</p><ul><li><b>Perfilado</b>: reconoce cada equipo por su comportamiento (opciones DHCP, LLDP, el fabricante de la MAC, el navegador), como en la sección de MAB.</li><li><b>Postura</b> (<i>posture</i>): un pequeño programa en la laptop, o una consulta a la herramienta de administración de equipos, informa si el equipo cumple las reglas de la empresa: disco cifrado, antivirus activo, parches recientes.</li><li><b>CoA</b> (<i>Change of Authorization</i>, cambio de autorización; <a href="https://www.rfc-editor.org/rfc/rfc5176" target="_blank" rel="noopener">RFC 5176</a>, el capítulo 6): cuando algo cambia, la plataforma no espera a la próxima conexión. Si la postura falla o el perfilado detecta una MAC falsificada, manda un CoA al switch o al punto de acceso y el equipo pasa a cuarentena en segundos.</li></ul></div><figure class="fig fig-arquitectura" id="10-diagrama-5"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:760px" role="img" aria-label="El control de acceso de la sede. A la izquierda, los equipos: laptops de la empresa, teléfonos IP, la impresora del piso 3 y equipos de invitados. En el centro, la red de la sede: puntos de acceso y switches que preguntan por RADIUS y aplican VLAN y filtros. A la derecha, la plataforma de control de acceso con aaa-1 y aaa-2, alimentada por el directorio, el perfilado de equipos y la postura. Una flecha naranja de la plataforma al switch representa el CoA que mueve un equipo a cuarentena. Abajo, las VLAN de la sede: 110 empleados, 120 NOC, 130 TI y seguridad, 140 impresoras, 150 voz, 900 invitados y 999 cuarentena">
+  <defs>
+    <marker id="a105-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a105-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a105-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+  </defs>
+  <rect x="20" y="20" width="220" height="330" rx="14" class="d-casa"/>
+  <text x="36" y="44" class="t t-xs t-b k-casa">EQUIPOS</text>
+  <rect x="290" y="20" width="250" height="330" rx="14" class="d-oper"/>
+  <text x="306" y="44" class="t t-xs t-b k-oper">RED DE LA SEDE (AUTENTICADORES)</text>
+  <rect x="590" y="20" width="350" height="330" rx="14" class="d-sis"/>
+  <text x="606" y="44" class="t t-xs t-b k-sis">CONTROL DE ACCESO (NAC)</text>
+  <g class="t" style="font-size:12px">
+    <rect x="36" y="60" width="188" height="56" rx="8" class="caja"/><text x="48" y="82" class="t-b">Laptops de la empresa</text><text x="48" y="100">802.1X con EAP-TLS</text>
+    <rect x="36" y="128" width="188" height="56" rx="8" class="caja"/><text x="48" y="150" class="t-b">Teléfonos IP</text><text x="48" y="168">802.1X, dominio de voz</text>
+    <rect x="36" y="196" width="188" height="56" rx="8" class="caja"/><text x="48" y="218" class="t-b">Impresora del piso 3</text><text x="48" y="236">MAB</text>
+    <rect x="36" y="264" width="188" height="56" rx="8" class="caja"/><text x="48" y="286" class="t-b">Invitados</text><text x="48" y="304">portal, sin credencial</text>
+
+    <rect x="306" y="90" width="218" height="70" rx="8" class="caja"/><text x="318" y="114" class="t-b">Puntos de acceso</text><text x="318" y="132">AP-SEDE-07, AP-SEDE-08…</text><text x="318" y="148" class="t-m">WPA3-Enterprise</text>
+    <rect x="306" y="200" width="218" height="70" rx="8" class="caja"/><text x="318" y="224" class="t-b">Switches de cada piso</text><text x="318" y="242">SW-SEDE-3 y los demás</text><text x="318" y="258" class="t-m">802.1X y MAB por puerto</text>
+
+    <rect x="610" y="130" width="160" height="110" rx="10" class="c-apl"/><text x="690" y="160" text-anchor="middle" class="t-b">aaa-1 y aaa-2</text><text x="690" y="180" text-anchor="middle">RADIUS + políticas</text><text x="690" y="200" text-anchor="middle">decide VLAN y filtro</text><text x="690" y="220" text-anchor="middle" class="t-m">manda CoA</text>
+    <rect x="800" y="60" width="124" height="56" rx="8" class="caja"/><text x="862" y="84" text-anchor="middle" class="t-b">Directorio</text><text x="862" y="102" text-anchor="middle">quién es</text>
+    <rect x="800" y="156" width="124" height="56" rx="8" class="caja"/><text x="862" y="180" text-anchor="middle" class="t-b">Perfilado</text><text x="862" y="198" text-anchor="middle">qué equipo es</text>
+    <rect x="800" y="252" width="124" height="56" rx="8" class="caja"/><text x="862" y="276" text-anchor="middle" class="t-b">Postura</text><text x="862" y="294" text-anchor="middle">si cumple reglas</text>
+  </g>
+  <path d="M224 88 H304" class="ln" marker-end="url(#a105-fl)"/>
+  <path d="M224 156 C260 156 270 230 304 232" class="ln" marker-end="url(#a105-fl)"/>
+  <path d="M224 224 H304" class="ln" marker-end="url(#a105-fl)"/>
+  <path d="M224 292 C260 292 270 140 304 128" class="ln ln-d" marker-end="url(#a105-fl)"/>
+  <path d="M524 125 C560 125 570 170 608 172" class="ln s-apl" style="stroke-width:2" marker-end="url(#a105-apl)"/>
+  <path d="M524 225 C560 225 570 195 608 192" class="ln s-apl" style="stroke-width:2" marker-end="url(#a105-apl)"/>
+  <text x="556" y="150" class="t k-apl t-b" style="font-size:12px">RADIUS</text>
+  <path d="M608 230 C570 250 560 262 526 262" class="ln" style="stroke:var(--warm);stroke-width:2.4" marker-end="url(#a105-w)"/>
+  <text x="560" y="290" class="t k-warm t-b" style="font-size:12px">CoA: a cuarentena</text>
+  <path d="M800 88 H780 V150 H772" class="ln" marker-end="url(#a105-fl)"/>
+  <path d="M800 184 H772" class="ln" marker-end="url(#a105-fl)"/>
+  <path d="M800 280 H780 V222 H772" class="ln" marker-end="url(#a105-fl)"/>
+
+  <text x="20" y="384" class="t t-xs t-b t-m">LAS VLAN DE LA SEDE</text>
+  <g class="t" style="font-size:12px">
+    <rect x="20" y="396" width="124" height="48" rx="8" class="c-red"/><text x="82" y="416" text-anchor="middle" class="t-b">110</text><text x="82" y="434" text-anchor="middle">empleados</text>
+    <rect x="152" y="396" width="124" height="48" rx="8" class="c-red"/><text x="214" y="416" text-anchor="middle" class="t-b">120</text><text x="214" y="434" text-anchor="middle">NOC</text>
+    <rect x="284" y="396" width="124" height="48" rx="8" class="c-red"/><text x="346" y="416" text-anchor="middle" class="t-b">130</text><text x="346" y="434" text-anchor="middle">TI y seguridad</text>
+    <rect x="416" y="396" width="124" height="48" rx="8" class="c-red"/><text x="478" y="416" text-anchor="middle" class="t-b">140</text><text x="478" y="434" text-anchor="middle">impresoras</text>
+    <rect x="548" y="396" width="124" height="48" rx="8" class="c-red"/><text x="610" y="416" text-anchor="middle" class="t-b">150</text><text x="610" y="434" text-anchor="middle">voz</text>
+    <rect x="680" y="396" width="124" height="48" rx="8" class="d-inet"/><text x="742" y="416" text-anchor="middle" class="t-b">900</text><text x="742" y="434" text-anchor="middle">invitados</text>
+    <rect x="812" y="396" width="128" height="48" rx="8" class="caja" style="stroke:var(--warm);stroke-width:1.8"/><text x="876" y="416" text-anchor="middle" class="t-b k-warm">999</text><text x="876" y="434" text-anchor="middle">cuarentena</text>
+  </g>
+  <text x="480" y="484" text-anchor="middle" class="t t-m" style="font-size:12px">Si aaa-1 y aaa-2 no responden, los puertos nuevos van a la regla de respaldo: VLAN 110 con el filtro básico.</text>
+</svg></div><figcaption><b>El control de acceso de la sede.</b> A la izquierda, los equipos conectados: laptops, teléfonos IP, la impresora y los equipos de invitados. En el centro, la red de la sede: los puntos de acceso y los switches, que preguntan por RADIUS y aplican VLAN y filtros. A la derecha, la plataforma de control de acceso con <code>aaa-1</code> y <code>aaa-2</code>, alimentada por tres fuentes: el directorio (quién es la persona), el perfilado (qué es el equipo) y la postura (si cumple las reglas). Abajo, las VLAN de la sede como franjas: 110, 120, 130, 140, 150, 900 y 999. Una flecha naranja de la plataforma al switch: el CoA que mueve un equipo a cuarentena.</figcaption></figure><div class="prose"><p>En el mercado hay plataformas de los dos tipos. <b>PacketFence</b> es una plataforma NAC libre y de código abierto que combina un servidor RADIUS (FreeRADIUS por dentro), perfilado, portal de invitados y CoA. Entre las comerciales se encuentran Cisco ISE, Aruba ClearPass, Forescout o FortiNAC, como ejemplos. Ninguna es «la que usa» la sede de Fibra Ejemplo: en este curso, el papel de NAC lo hacen <code>aaa-1</code> y <code>aaa-2</code>, y el <a href="15-montar-los-servidores.html">capítulo 15</a> monta su versión con herramientas libres.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región activó 802.1X en todos los puertos de su edificio administrativo un viernes por la tarde, con la regla de «un solo equipo por puerto». El lunes, los teléfonos IP funcionaban, pero las computadoras conectadas detrás de ellos no tenían red: el switch veía dos MAC en el mismo puerto y bloqueaba la segunda. Además, las impresoras tardaban casi dos minutos en aparecer, porque el switch esperaba tres veces 30 segundos la respuesta EAPOL antes de probar MAB. La corrección fue cambiar los escritorios al modo de datos y voz, poner MAB primero en los puertos de impresoras y cámaras, y, sobre todo, hacer el cambio piso por piso, empezando en «modo monitor»: el switch autentica y registra, pero deja pasar todo, hasta que los registros muestran que nadie se quedaría afuera.</p></div><div class="ml"><b>En la práctica</b><p>Cuando alguien dice «enchufé el cable y no tengo red», lo primero es saber en qué estado quedó el puerto: el switch lo muestra con un comando (en casi todas las marcas, algo como «mostrar sesiones de autenticación del puerto»). Si el puerto espera EAPOL y no recibe nada, el equipo no tiene suplicante activo o no tiene el perfil. Si pasó a MAB y fue rechazado, la MAC no está registrada. Si está autorizado pero en la VLAN de invitados, la laptop no es de la empresa o perdió su certificado. Y si todos los puertos nuevos del piso quedaron cerrados a la vez, no es la laptop: es RADIUS, y hay que mirar <code>aaa-1</code> y <code>aaa-2</code> antes que cualquier otra cosa.</p></div><div class="prose"><p>La idea que cierra este capítulo: <b>con 802.1X, la red no da acceso por estar enchufado o cerca. El puerto se abre después de autenticar, cada usuario recibe su propia clave, y lo que no sabe autenticarse entra solo a lo mínimo.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuáles son los tres papeles de 802.1X y quién decide?</summary><p>El suplicante (el equipo que quiere entrar), el autenticador (el punto de acceso o el switch, que controla el puerto) y el servidor de autenticación (RADIUS), que es el único que decide.</p></details><details><summary>¿Por qué EAPOL no necesita dirección IP?</summary><p>Porque viaja directamente en tramas Ethernet o Wi-Fi, con su propio tipo de trama (0x888E), entre el equipo y el primer equipo de red; la dirección IP se pide recién cuando la puerta controlada se abre.</p></details><details><summary>¿De dónde sale la PMK en WPA2-Enterprise y por qué eso hace que cada empleado tenga su propia clave?</summary><p>De la MSK que deja el EAP de cada persona (los primeros 32 bytes), que es distinta en cada autenticación; con contraseña compartida, en cambio, la PMK es la misma para todos.</p></details><details><summary>¿Qué viaja como usuario y como contraseña en MAB?</summary><p>La dirección MAC del equipo en los dos campos; por eso MAB solo reconoce el equipo y no lo autentica.</p></details><details><summary>¿Qué hace la regla de respaldo cuando RADIUS no responde?</summary><p>Pone los puertos nuevos en una VLAN mínima definida de antemano para que la gente pueda trabajar, y los vuelve a autenticar cuando RADIUS vuelve.</p></details><details><summary>¿Qué agrega una plataforma NAC a un servidor RADIUS?</summary><p>Perfilado de equipos, revisión de postura (si el equipo cumple las reglas) y CoA para cambiar en caliente lo que puede hacer un equipo.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es MACsec (IEEE 802.1AE) y cómo usa 802.1X para cifrar el cable entre la computadora y el switch?<small>Pista: busca «MACsec MKA 802.1X-2010».</small></li><li>¿Qué son las opciones DHCP y por qué la lista de la opción 55 sirve para reconocer el sistema operativo de un equipo?<small>Pista: busca «DHCP fingerprinting option 55».</small></li><li>¿Qué son las direcciones MAC aleatorias de los teléfonos modernos y qué problema le crean a MAB y a los portales de invitados?<small>Pista: busca «MAC randomization Wi-Fi privacy enterprise».</small></li><li>¿Qué es GCMP-256 y en qué se diferencia de CCMP, el cifrado de WPA2?<small>Pista: busca «GCMP-256 vs CCMP-128».</small></li><li>¿Qué es la suite CNSA y por qué define el modo de 192 bits de WPA3?<small>Pista: busca «CNSA suite WPA3 192-bit».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.wi-fi.org/discover-wi-fi/security" target="_blank" rel="noopener">WPA3 y la seguridad del Wi-Fi (Wi-Fi Alliance, inglés) <small>referencia</small></a><a class="vid" href="https://aaramirez.github.io/telco/25-el-wi-fi-de-la-casa.html" target="_blank" rel="noopener">El Wi-Fi de la casa, capítulo 25 de Cómo funciona un telco <small>lectura</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc3580" target="_blank" rel="noopener">RFC 3580: guía de uso de RADIUS con IEEE 802.1X (inglés) <small>norma</small></a><a class="vid" href="https://w1.fi/hostapd/" target="_blank" rel="noopener">hostapd: autenticador y servidor de Wi-Fi de código abierto (inglés) <small>herramienta</small></a><a class="vid" href="https://www.packetfence.org/" target="_blank" rel="noopener">PacketFence: control de acceso a la red de código abierto (inglés) <small>herramienta</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  // SHA-256 y HMAC sobre arreglos de bytes (sin dependencias)
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  function sha256(b){
+    const l=b.length, n=((l+9+63)>>6)<<6, m=new Uint8Array(n); m.set(b); m[l]=0x80;
+    const dv=new DataView(m.buffer); dv.setUint32(n-4,l*8);
+    let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    const w=new Uint32Array(64), r=(x,c)=>(x>>>c)|(x<<(32-c));
+    for(let o=0;o<n;o+=64){
+      for(let i=0;i<16;i++)w[i]=dv.getUint32(o+i*4);
+      for(let i=16;i<64;i++){const s0=r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3),s1=r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;}
+      let [a,bb,c,d,e,f,g,hh]=h;
+      for(let i=0;i<64;i++){const S1=r(e,6)^r(e,11)^r(e,25),ch=(e&f)^(~e&g),t1=(hh+S1+ch+K[i]+w[i])>>>0,S0=r(a,2)^r(a,13)^r(a,22),mj=(a&bb)^(a&c)^(bb&c),t2=(S0+mj)>>>0;hh=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=bb;bb=a;a=(t1+t2)>>>0;}
+      h=h.map((x,i)=>(x+[a,bb,c,d,e,f,g,hh][i])>>>0);
+    }
+    const out=new Uint8Array(32), od=new DataView(out.buffer); h.forEach((x,i)=>od.setUint32(i*4,x)); return out;
+  }
+  const te=s=>new TextEncoder().encode(s);
+  const cat=(...a)=>{const t=a.reduce((s,x)=>s+x.length,0),o=new Uint8Array(t);let p=0;a.forEach(x=>{o.set(x,p);p+=x.length;});return o;};
+  function hmac(k,m){ if(k.length>64)k=sha256(k); const kk=new Uint8Array(64); kk.set(k); const ip=kk.map(x=>x^0x36), op=kk.map(x=>x^0x5c); return sha256(cat(op,sha256(cat(ip,m)))); }
+  const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+  const corto=(b,n)=>{const h=hex(b);return h.length>n?h.slice(0,n)+'…':h;};
+  const macB=s=>new Uint8Array(s.split(':').map(x=>parseInt(x,16)));
+  const cmp=(a,b)=>{for(let i=0;i<a.length;i++){if(a[i]!==b[i])return a[i]-b[i];}return 0;};
+  const EMP={graciela:{n:'Graciela',mac:'02:1a:2b:3c:4d:01'},daniela:{n:'Daniela',mac:'02:1a:2b:3c:4d:02'},jorge:{n:'Jorge',mac:'02:1a:2b:3c:4d:03'},irene:{n:'Irene',mac:'02:1a:2b:3c:4d:04'}};
+  const AP='0a:10:60:00:07:01';
+  const rnd=n=>{const a=new Uint8Array(n);for(let i=0;i<n;i++)a[i]=Math.floor(Math.random()*256);return a;};
+  let anon=rnd(32), snon=rnd(32), sesion=rnd(8), guardado=null;
+  function calcular(){
+    const modo=$('#a10a-modo').value, e=EMP[$('#a10a-emp').value];
+    let msk=null, pmk;
+    if(modo==='eap'){
+      msk=cat(hmac(te('lab-'+e.n),cat(te('MSK1'),sesion)),hmac(te('lab-'+e.n),cat(te('MSK2'),sesion)));
+      pmk=msk.slice(0,32);
+    } else {
+      pmk=hmac(te('FibraEjemplo-2026'),te('FibraEjemplo-Sede'));
+    }
+    const a=macB(AP), s=macB(e.mac);
+    const datos=cat(te('Pairwise key expansion'),cmp(a,s)<0?a:s,cmp(a,s)<0?s:a,cmp(anon,snon)<0?anon:snon,cmp(anon,snon)<0?snon:anon);
+    const ptk=cat(hmac(pmk,cat(new Uint8Array([1]),datos)),hmac(pmk,cat(new Uint8Array([2]),datos))).slice(0,48);
+    return {modo:modo,e:e,msk:msk,pmk:pmk,ptk:ptk,kck:ptk.slice(0,16),kek:ptk.slice(16,32),tk:ptk.slice(32,48)};
+  }
+  function dibujar(){
+    const r=calcular(), igualPmk=guardado&&hex(guardado.pmk)===hex(r.pmk)&&guardado.e.n!==r.e.n;
+    let h='';
+    if(r.modo==='eap') h+='<div class="a10a-p eap"><b>① MSK que deja el EAP-TLS de '+r.e.n+' con aaa-1 (64 bytes)</b><code>'+corto(r.msk,96)+'</code></div><div class="a10a-fl">los primeros 32 bytes ▼</div>';
+    else h+='<div class="a10a-p eap"><b>① Contraseña de la red, la misma para los 300 empleados</b><code>FibraEjemplo-2026 (con el nombre de la red FibraEjemplo-Sede)</code></div><div class="a10a-fl">se deriva ▼</div>';
+    h+='<div class="a10a-p pmk'+(igualPmk?' igual':'')+'"><b>② PMK de '+r.e.n+(r.modo==='psk'?' (la misma para todos)':'')+'</b><code>'+hex(r.pmk)+'</code></div>';
+    h+='<div class="a10a-fl">saludo de cuatro pasos ▼</div><div class="a10a-p non"><b>③ Números al azar y direcciones</b><code>ANonce (AP-SEDE-07): '+corto(anon,32)+'<br>SNonce (laptop): '+corto(snon,32)+'<br>MAC del AP: '+AP+' · MAC de la laptop: '+r.e.mac+'</code></div>';
+    h+='<div class="a10a-fl">▼</div><div class="a10a-p ptk"><b>④ PTK de esta conexión, partida en tres</b><div class="a10a-ptk"><span><i>KCK · firma el saludo</i>'+hex(r.kck)+'</span><span><i>KEK · cifra la GTK</i>'+hex(r.kek)+'</span><span><i>TK · cifra los datos</i>'+hex(r.tk)+'</span></div></div>';
+    $('#a10a-cad').innerHTML=h;
+    let t='<span class="big">'+r.e.n+': TK '+hex(r.tk).slice(0,12)+'…</span><span>El punto de acceso calcula lo mismo con la PMK que recibió'+(r.modo==='eap'?' de aaa-1 en el Access-Accept':' de la contraseña')+': las dos TK coinciden y nadie las mandó por el aire.</span>';
+    if(guardado){
+      if(guardado.e.n===r.e.n) t+='<span>Guardado: '+guardado.e.n+' en otra conexión. '+(hex(guardado.tk)===hex(r.tk)?'Misma TK.':'TK distinta, porque cambiaron los números al azar.')+'</span>';
+      else if(igualPmk) t+='<span class="warn">'+guardado.e.n+' y '+r.e.n+' tienen la misma PMK. Si '+guardado.e.n+' captura el saludo de '+r.e.n+' (los números al azar viajan sin cifrar), puede calcular su TK y leer su tráfico.</span>';
+      else t+='<span class="ok">'+guardado.e.n+' y '+r.e.n+' tienen PMK distintas: aunque '+guardado.e.n+' capture el saludo de '+r.e.n+', no puede calcular su TK.</span>';
+    } else t+='<span>Aprieta «Guardar para comparar», cambia de empleado y mira si comparten la PMK.</span>';
+    $('#a10a-out').innerHTML=t;
+  }
+  $('#a10a-modo').addEventListener('change',()=>{guardado=null;dibujar();});
+  $('#a10a-emp').addEventListener('change',()=>{sesion=rnd(8);anon=rnd(32);snon=rnd(32);dibujar();});
+  $('#a10a-otra').addEventListener('click',()=>{anon=rnd(32);snon=rnd(32);sesion=rnd(8);dibujar();});
+  $('#a10a-fijar').addEventListener('click',()=>{guardado=calcular();dibujar();});
+  dibujar();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const MAC_IMP='a0-b1-c2-d3-e4-f5', MAC_LAP='3c-7d-9e-21-0f-88';
+  function calc(){
+    const def=$('#a10b-def').value, copia=$('#a10b-copia').checked, imp=$('#a10b-imp').checked;
+    const macLap=copia?MAC_IMP:MAC_LAP;
+    let vl, txt=[], alerta=false, cls;
+    if(!copia){vl=900;cls='a10b-gris';txt.push('<span class="big">La laptop entra a invitados</span><span>Su MAC propia, <code>'+MAC_LAP+'</code>, no está registrada en aaa-1: MAB la rechaza y el switch la pone en la VLAN 900, solo Internet con portal.</span>');}
+    else if(def==='mab'){vl=140;cls='a10b-mal';txt.push('<span class="big warn">La laptop entra como si fuera la impresora</span><span>aaa-1 recibe <code>User-Name = '+MAC_IMP+'</code>, la encuentra en la lista de equipos y contesta Access-Accept con la VLAN 140 y el filtro <code>solo-impresion</code>. Nada en MAB distingue una laptop de una impresora: la «contraseña» es la misma MAC.</span><span>Lo que obtiene: un puerto abierto en la red de impresoras. Con el filtro, solo llega al servidor de impresión, pero ya está adentro y puede buscar equipos mal protegidos en esa VLAN.</span>');}
+    else {vl=999;cls='a10b-ok';txt.push('<span class="big ok">El perfilado la delata</span><span>Primero entra a la VLAN 140, igual que con MAB solo. En segundos, el perfilado compara lo que esa cuenta debería ser (una impresora) con lo que vio el switch: un pedido DHCP con la lista de opciones de Windows, ningún anuncio LLDP de impresora y tráfico hacia servidores de actualizaciones. aaa-1 manda un CoA y el puerto pasa a la VLAN 999 de cuarentena.</span>');}
+    if(copia&&imp){
+      if(def==='dup'){alerta=true;txt.push('<span class="warn">Alerta para Graciela: la MAC '+MAC_IMP+' aparece a la vez en el puerto 22 y en el puerto 9 del SW-SEDE-3. Una impresora no se clona sola.</span>');}
+      else if(def==='mab') txt.push('<span>Con la impresora conectada, el switch ve la misma MAC en dos puertos. Según la marca, la mueve de un puerto a otro y la impresora deja de imprimir de a ratos: una pista que alguien en la mesa de ayuda podría notar… o no.</span>');
+      else txt.push('<span>La misma MAC en dos puertos a la vez es otra pista, pero esta configuración no la vigila: la detección viene solo del perfilado.</span>');
+    }
+    // dibujo
+    let h='<rect x="190" y="20" width="220" height="70" rx="10" class="a10b-sw"/><text x="300" y="48" text-anchor="middle" class="a10b-tb">SW-SEDE-3</text><text x="300" y="68" text-anchor="middle" class="a10b-ts">MAB en los puertos 9 y 22</text>';
+    h+='<rect x="20" y="130" width="200" height="66" rx="10" class="a10b-box"'+(imp?'':' opacity=".35"')+'/><text x="34" y="154" class="a10b-tb">Impresora (puerto 22)</text><text x="34" y="176" class="a10b-mono">'+MAC_IMP+'</text>';
+    h+='<path d="M120 130 C120 110 230 110 240 92" class="a10b-ln"'+(imp?'':' opacity=".35"')+'/>';
+    h+='<rect x="380" y="130" width="200" height="66" rx="10" class="a10b-box" style="stroke:var(--warm);stroke-width:2"/><text x="394" y="154" class="a10b-tb">Laptop (puerto 9)</text><text x="394" y="176" class="a10b-mono">'+macLap+'</text>';
+    h+='<path d="M480 130 C480 110 370 110 360 92" class="a10b-ln" style="stroke:var(--warm)"/>';
+    if(imp) h+='<rect x="20" y="206" width="200" height="30" rx="6" class="a10b-vlan a10b-gris"/><text x="120" y="226" text-anchor="middle" class="a10b-t">VLAN 140 impresoras</text>';
+    h+='<rect x="380" y="206" width="200" height="30" rx="6" class="a10b-vlan '+cls+'"/><text x="480" y="226" text-anchor="middle" class="a10b-t">VLAN '+vl+' '+({900:'invitados',140:'impresoras',999:'cuarentena'})[vl]+'</text>';
+    if(alerta) h+='<text x="300" y="118" text-anchor="middle" class="a10b-alerta">¡MAC repetida en dos puertos!</text>';
+    $('#a10b-svg').innerHTML=h;
+    $('#a10b-out').innerHTML=txt.join('');
+    // evidencias
+    const F=[
+      ['Dirección MAC',MAC_IMP,macLap],
+      ['Fabricante según la MAC (OUI)','marca de impresoras',copia?'marca de impresoras (copiado)':'marca de laptops'],
+      ['Opciones DHCP pedidas (opción 55)','1, 3, 6, 15, 44, 47','1, 3, 6, 15, 31, 33, 43, 44, 46, 47, 119, 121, 249, 252'],
+      ['Nombre en el pedido DHCP','NPI4E2A1B','LAPTOP-7F3K'],
+      ['Anuncio LLDP','«impresora»','ninguno'],
+      ['Tráfico','puerto 9100 (impresión)','servidores de actualizaciones, navegador']
+    ];
+    let t='<tr><th>Lo que ve la red</th><th>Impresora real</th><th>Laptop'+(copia?' con la MAC copiada':'')+'</th></tr>';
+    F.forEach(f=>{const d=f[1].replace(' (copiado)','')!==f[2].replace(' (copiado)','');t+='<tr><td>'+f[0]+'</td><td>'+f[1]+'</td><td class="'+(d?'dif':'')+'">'+f[2]+'</td></tr>';});
+    $('#a10b-tab').innerHTML=t;
+  }
+  ['#a10b-def','#a10b-copia','#a10b-imp'].forEach(s=>$(s).addEventListener('change',calc));
+  calc();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const D={
+    lap:{n:'Laptop de Andrés',p:'puerto 5',sup:true,vl:110,met:'802.1X EAP-TLS',quien:'certificado de la laptop y cuenta de Andrés (ventas)'},
+    tel:{n:'Teléfono + PC de Daniela',p:'puerto 12',sup:true,vl:'150 / 120',met:'802.1X voz y datos',quien:'certificado del teléfono y, aparte, la cuenta de Daniela (NOC)'},
+    imp:{n:'Impresora del piso 3',p:'puerto 22',sup:false,mab:true,vl:140,met:'MAB',quien:'la MAC a0-b1-c2-d3-e4-f5, registrada como impresora'},
+    des:{n:'Equipo desconocido',p:'puerto 30',sup:false,mab:false,vl:900,met:'MAB rechazado → 900',quien:'una MAC que no está en la lista'}
+  };
+  const st={}; // d -> {vlan,cls,met,t,nota}
+  function conectar(d){
+    const x=D[d], caido=$('#a10c-caido').checked, resp=$('#a10c-resp').checked;
+    let t, vlan, cls, met, nota;
+    if(!caido){
+      if(x.sup){t=d==='tel'?3:2;vlan=x.vl;cls='ok';met=x.met;nota='aaa-1 ve: '+x.quien+'.';}
+      else if(x.mab){t=92;vlan=x.vl;cls='ok';met=x.met;nota='Tres esperas de EAPOL sin respuesta y después MAB. aaa-1 ve: '+x.quien+'.';}
+      else {t=92;vlan=900;cls='inv';met=x.met;nota='Tres esperas de EAPOL, MAB rechazado por aaa-1 ('+x.quien+') y el switch lo pone en invitados.';}
+    } else {
+      const espera=x.sup?15:90+15;
+      if(resp){t=espera;vlan=110;cls='resp';met=(x.sup?'802.1X':'MAB')+' → respaldo';nota='RADIUS no contesta: el switch aplica la regla de respaldo.'+(d==='des'?' Ojo: también el desconocido entra a la VLAN 110 mientras dure la falla, porque nadie pudo decir que no.':'');}
+      else {t=null;vlan='—';cls='cerr';met=(x.sup?'802.1X':'MAB')+' sin respuesta';nota='RADIUS no contesta y no hay regla de respaldo: el puerto queda cerrado.';}
+    }
+    st[d]={t:t,vlan:vlan,cls:cls,met:met,nota:nota,caido:caido};
+  }
+  function dibujar(){
+    let h='<text x="16" y="22" class="a10c-tb">SW-SEDE-3</text><text x="100" y="22" class="a10c-ts">'+($('#a10c-caido').checked?'RADIUS: sin respuesta':'RADIUS: aaa-1 responde')+'</text>';
+    h+='<text x="16" y="46" class="a10c-ts">equipo y puerto</text><text x="270" y="46" class="a10c-ts">tiempo hasta tener red (0 a 120 s)</text><text x="540" y="46" class="a10c-ts">VLAN</text>';
+    const X0=270,W=250,sx=s=>X0+Math.min(s,120)/120*W;
+    [0,30,60,90,120].forEach(s=>{h+='<line x1="'+sx(s)+'" y1="54" x2="'+sx(s)+'" y2="318" class="a10c-eje" stroke-dasharray="2 4"/><text x="'+sx(s)+'" y="326" text-anchor="middle" class="a10c-ts" style="font-size:11px">'+s+' s</text>';});
+    Object.keys(D).forEach((d,i)=>{
+      const y=60+i*64, x=D[d], s=st[d];
+      h+='<rect x="10" y="'+y+'" width="620" height="56" rx="8" class="a10c-fila"/>';
+      h+='<text x="20" y="'+(y+22)+'" class="a10c-tb">'+x.n+'</text><text x="20" y="'+(y+42)+'" class="a10c-ts">'+x.p+(s?' · '+s.met:' · sin conectar')+'</text>';
+      if(s){
+        if(s.t!==null) h+='<rect x="'+X0+'" y="'+(y+18)+'" width="'+Math.max(4,sx(s.t)-X0)+'" height="18" rx="4" class="a10c-bar'+(s.t>30?' lento':'')+'"/><text x="'+(sx(s.t)+6)+'" y="'+(y+32)+'" class="a10c-ts">'+s.t+' s</text>';
+        else h+='<text x="'+X0+'" y="'+(y+32)+'" class="a10c-ts">nunca: puerto cerrado</text>';
+        h+='<rect x="532" y="'+(y+12)+'" width="88" height="32" rx="6" class="a10c-v '+s.cls+'"/><text x="576" y="'+(y+33)+'" text-anchor="middle" class="a10c-tb" style="font-size:12px">'+s.vlan+'</text>';
+      }
+    });
+    $('#a10c-svg').innerHTML=h;
+    const ks=Object.keys(st);
+    if(!ks.length){$('#a10c-out').innerHTML='<span>Conecta un equipo con los botones de arriba.</span>';return;}
+    const ult=ks[ks.length-1];
+    let t='<span class="big">'+D[ult].n+': '+(st[ult].t===null?'sin red':'VLAN '+st[ult].vlan)+'</span><span>'+st[ult].nota+'</span>';
+    const cerr=ks.filter(k=>st[k].t===null).length, viejos=ks.filter(k=>!st[k].caido).length;
+    if($('#a10c-caido').checked&&viejos) t+='<span>Los equipos que se autenticaron antes de la caída siguen en su VLAN hasta que su sesión venza o se reautentiquen.</span>';
+    if(cerr) t+='<span class="warn">'+cerr+' equipo(s) sin red por la caída de RADIUS.</span>';
+    $('#a10c-out').innerHTML=t;
+  }
+  document.querySelectorAll('#a10c-btns button[data-d]').forEach(b=>b.addEventListener('click',()=>{
+    const d=b.dataset.d;
+    if(st[d]){delete st[d];b.setAttribute('aria-pressed','false');}
+    else {conectar(d);b.setAttribute('aria-pressed','true');}
+    dibujar();
+  }));
+  $('#a10c-todos').addEventListener('click',()=>{Object.keys(st).forEach(k=>delete st[k]);document.querySelectorAll('#a10c-btns button[data-d]').forEach(b=>b.setAttribute('aria-pressed','false'));dibujar();});
+  ['#a10c-caido','#a10c-resp'].forEach(s=>$(s).addEventListener('change',dibujar));
+  dibujar();
+})();
+</script>
+</body>
+</html>

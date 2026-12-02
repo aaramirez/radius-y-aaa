@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Métodos con túnel · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="metodos-con-tunel">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 09 DE 16</span><h1>EAP-TLS, PEAP y EAP-TTLS: certificados y túneles</h1><p class="lede">EAP es el sobre; aquí se abren las cartas que de verdad se usan. Certificados en los dos lados, o un túnel cifrado que protege una contraseña, y el descuido de un segundo que convierte cualquier túnel en un regalo para un punto de acceso falso.</p></header>
+<section><div class="prose"><p>Es lunes en la sede de Fibra Ejemplo. Graciela, que administra el directorio y el Wi-Fi de la sede, recibe tres mensajes antes de las nueve. El primero es de un vendedor nuevo: su laptop le pregunta si «confía en el certificado <code>aaa.fibraejemplo.example</code>» y no sabe qué contestar. El segundo es de Irene, de seguridad, dueña del sistema AAA corporativo: quiere que los equipos de la empresa entren al Wi-Fi sin contraseña, solo con su certificado. El tercero es una alerta: alguien vio en el estacionamiento una red que se llama igual que la de la sede, <code>FibraEjemplo-Sede</code>, con una señal más fuerte que la verdadera.</p><p>Los tres mensajes son el mismo tema. En el <a href="08-eap.html">capítulo 8</a> vimos que <b>EAP</b> (<i>Extensible Authentication Protocol</i>, protocolo de autenticación extensible) es un sobre: el punto de acceso lo lleva sin abrirlo y solo la laptop y el servidor AAA leen lo que va adentro. Pero el sobre no dice qué carta lleva. Este capítulo abre las cartas que se usan en las empresas: <b>EAP-TLS</b>, <b>PEAP</b>, <b>EAP-TTLS</b> y <b>TEAP</b>. Todas tienen algo en común, un túnel cifrado con <b>TLS</b> (<i>Transport Layer Security</i>, seguridad de la capa de transporte), y todas fallan del mismo modo cuando nadie comprueba con quién se abrió ese túnel.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una ventanilla de banco con vidrio blindado y un cajón para pasar papeles. Antes de pasar tus documentos por el cajón, miras el gafete del cajero: ¿es empleado del banco, con la foto y el sello correctos? Si lo es, le pasas tu documento (o tu contraseña) con tranquilidad, porque el cajón es privado. Ahora imagina a alguien que monta una ventanilla idéntica en la vereda de enfrente, con el mismo vidrio y el mismo cajón. El cajón sigue siendo privado, pero privado <b>con el impostor</b>. El vidrio no te protege; lo que te protege es mirar el gafete. En EAP, el vidrio es el túnel TLS y el gafete es el certificado del servidor.</p></div></section>
+<section><h2>EAP-TLS: certificados en los dos lados</h2><div class="prose"><p>En <b>EAP-TLS</b> (<a href="https://www.rfc-editor.org/rfc/rfc5216" target="_blank" rel="noopener">RFC 5216</a>, tipo EAP 13) no hay contraseñas. El servidor AAA tiene un <b>certificado</b> (<i>certificate</i>), un documento digital que dice «esta clave pública pertenece a <code>aaa.fibraejemplo.example</code>» firmado por una <b>autoridad de certificación</b> (<i>Certificate Authority</i>, CA) en la que la laptop confía. La laptop también tiene el suyo: «esta clave pública pertenece al equipo <code>LAP-0412</code> de Fibra Ejemplo», firmado por la misma CA o por otra que el servidor acepta. Durante el saludo TLS cada lado presenta su certificado y demuestra que tiene la <b>clave privada</b> (<i>private key</i>) que le corresponde, firmando algo con ella. Nadie dice un secreto en voz alta: cada uno prueba que posee algo que no sale nunca de su equipo.</p><p>Esa es la razón de que EAP-TLS sea el método más fuerte. Un espía no puede robar una contraseña porque no viaja ninguna, y un punto de acceso falso no consigue nada reutilizable: a lo sumo ve el certificado del cliente, que es público por diseño. Y es la razón de que sea el más trabajoso, porque <b>cada equipo</b> necesita su certificado y su clave privada, instalados, protegidos y renovados antes de vencer. Una empresa con 300 empleados, sus laptops, sus teléfonos y sus tabletas, tiene que repartir y cuidar cientos de certificados. La última sección del capítulo trata ese trabajo.</p><p>La conversación tiene cuatro momentos, que vale la pena reconocer en cualquier captura:</p><ol class="steps"><li><span><b>Identidad.</b> El punto de acceso pregunta «¿quién eres?» con un EAP-Request/Identity, y la laptop contesta con una identidad externa, idealmente <code>anonymous@fibraejemplo.example</code>. Esa identidad solo sirve para que RADIUS sepa a qué servidor y a qué política mandar el pedido.</span></li><li><span><b>Inicio.</b> El servidor contesta «hablemos EAP-TLS» con un mensaje casi vacío que lleva prendida la bandera <i>Start</i>.</span></li><li><span><b>Saludo TLS.</b> La laptop manda su <b>ClientHello</b>, el servidor responde con su certificado y le pide el suyo, la laptop manda su certificado y su firma, y los dos terminan con un <b>Finished</b>. Todo eso viaja en pedazos dentro de mensajes EAP, y cada pedazo, dentro de un Access-Challenge o un Access-Request de RADIUS.</span></li><li><span><b>Resultado.</b> El servidor manda un Access-Accept con EAP-Success adentro y, junto con él, la clave para el punto de acceso.</span></li></ol></div><figure class="fig fig-flujo" id="09-diagrama-1"><div class="lienzo"><svg viewBox="0 0 960 700" style="min-width:760px" role="img" aria-label="Flujo de un EAP-TLS completo con TLS 1.2 entre la laptop, el punto de acceso y el servidor aaa-1. Uno y dos: el punto de acceso pide la identidad y la laptop contesta anonymous@fibraejemplo.example, que el punto de acceso mete en un Access-Request. Tres: el servidor propone EAP-TLS con la bandera Start dentro de un Access-Challenge. Cuatro: la laptop manda su ClientHello. Cinco: el servidor manda su ServerHello y su certificado en varios pedazos. Seis: la laptop confirma cada pedazo con un EAP vacío. Siete: la laptop manda su certificado, su firma y su Finished. Ocho: el servidor cierra el saludo con su Finished y la laptop lo confirma. Nueve: el servidor manda el Access-Accept con EAP-Success y la clave para el punto de acceso. Diez: el punto de acceso le entrega el EAP-Success a la laptop. A la derecha, las fases y sus idas y vueltas">
+  <defs>
+    <marker id="a91-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-enl)"/></marker>
+    <marker id="a91-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <symbol id="a91-lap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="1.2"/><path d="M3 18h18l-1.5-3h-15z"/></g></symbol>
+    <symbol id="a91-ap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 10a6 6 0 0 1 8 0M5.5 7.5a10 10 0 0 1 13 0"/><path d="M8 17h.01"/></g></symbol>
+    <symbol id="a91-srv" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h5M12 17.5h5"/></g></symbol>
+  </defs>
+
+  <rect x="40" y="14" width="180" height="56" rx="10" class="caja"/><use href="#a91-lap" x="50" y="26" width="32" height="32" class="ico"/>
+  <text x="90" y="38" class="t t-b">Laptop</text><text x="90" y="56" class="t t-m" style="font-size:12px">suplicante</text>
+  <rect x="330" y="14" width="180" height="56" rx="10" class="c-enl"/><use href="#a91-ap" x="340" y="26" width="32" height="32" class="ico"/>
+  <text x="380" y="38" class="t t-b">Punto de acceso</text><text x="380" y="56" class="t" style="font-size:12px">lleva el sobre</text>
+  <rect x="600" y="14" width="180" height="56" rx="10" class="c-apl"/><use href="#a91-srv" x="610" y="26" width="32" height="32" class="ico"/>
+  <text x="650" y="38" class="t t-b">aaa-1</text><text x="650" y="56" class="t" style="font-size:12px">servidor RADIUS</text>
+  <line x1="130" y1="70" x2="130" y2="650" class="vida"/>
+  <line x1="420" y1="70" x2="420" y2="650" class="vida"/>
+  <line x1="690" y1="70" x2="690" y2="650" class="vida"/>
+  <text x="275" y="94" text-anchor="middle" class="t t-xs t-b k-enl">EAP SOBRE LA RED LOCAL (EAPOL)</text>
+  <text x="555" y="94" text-anchor="middle" class="t t-xs t-b k-apl">EAP DENTRO DE RADIUS</text>
+
+  <line x1="420" y1="122" x2="132" y2="122" class="ln s-enl" style="stroke-width:2" marker-end="url(#a91-enl)"/>
+  <text x="140" y="116" class="t" style="font-size:12px">① Request/Identity · «¿quién eres?»</text>
+
+  <line x1="130" y1="162" x2="418" y2="162" class="ln s-enl" style="stroke-width:2" marker-end="url(#a91-enl)"/>
+  <text x="140" y="156" class="t" style="font-size:12px">② <tspan class="t-mono">anonymous@fibraejemplo.example</tspan></text>
+  <line x1="420" y1="170" x2="688" y2="170" class="ln s-apl" style="stroke-width:2" marker-end="url(#a91-apl)"/>
+  <text x="430" y="188" class="t" style="font-size:12px">Access-Request + EAP-Message</text>
+
+  <line x1="690" y1="214" x2="422" y2="214" class="ln s-apl" style="stroke-width:2" marker-end="url(#a91-apl)"/>
+  <text x="430" y="208" class="t" style="font-size:12px">Access-Challenge</text>
+  <line x1="420" y1="222" x2="132" y2="222" class="ln s-enl" style="stroke-width:2" marker-end="url(#a91-enl)"/>
+  <text x="140" y="240" class="t" style="font-size:12px">③ EAP-TLS, bandera <tspan class="t-b">Start</tspan></text>
+
+  <line x1="130" y1="276" x2="418" y2="276" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a91-enl)"/>
+  <line x1="420" y1="276" x2="688" y2="276" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a91-apl)"/>
+  <text x="140" y="270" class="t" style="font-size:12px">④ <tspan class="t-b">ClientHello</tspan></text>
+  <text x="430" y="270" class="t" style="font-size:12px">Access-Request</text>
+
+  <line x1="690" y1="326" x2="422" y2="326" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a91-apl)"/>
+  <line x1="420" y1="326" x2="132" y2="326" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a91-enl)"/>
+  <text x="140" y="320" class="t" style="font-size:12px">⑤ <tspan class="t-b">ServerHello, certificado</tspan> (pedazo 1)</text>
+  <text x="430" y="320" class="t" style="font-size:12px">Access-Challenge</text>
+
+  <line x1="130" y1="366" x2="418" y2="366" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a91-enl)"/>
+  <line x1="420" y1="366" x2="688" y2="366" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a91-apl)"/>
+  <text x="140" y="360" class="t" style="font-size:12px">⑥ vacío · «recibido, manda el que sigue»</text>
+  <text x="430" y="386" class="t t-m" style="font-size:12px">⑤ y ⑥ se repiten por cada pedazo</text>
+
+  <line x1="130" y1="428" x2="418" y2="428" class="ln s-enl" style="stroke-width:2.4" marker-end="url(#a91-enl)"/>
+  <line x1="420" y1="428" x2="688" y2="428" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a91-apl)"/>
+  <text x="140" y="422" class="t" style="font-size:12px">⑦ <tspan class="t-b">certificado del cliente</tspan>, firma, Finished</text>
+  <text x="430" y="422" class="t" style="font-size:12px">Access-Request (en pedazos)</text>
+
+  <line x1="690" y1="478" x2="422" y2="478" class="ln s-apl" style="stroke-width:2" marker-end="url(#a91-apl)"/>
+  <line x1="420" y1="478" x2="132" y2="478" class="ln s-enl" style="stroke-width:2" marker-end="url(#a91-enl)"/>
+  <text x="140" y="472" class="t" style="font-size:12px">⑧ <tspan class="t-b">Finished</tspan> del servidor</text>
+  <text x="430" y="472" class="t" style="font-size:12px">Access-Challenge</text>
+  <line x1="130" y1="512" x2="418" y2="512" class="ln s-enl ln-d" style="stroke-width:2" marker-end="url(#a91-enl)"/>
+  <line x1="420" y1="512" x2="688" y2="512" class="ln s-apl ln-d" style="stroke-width:2" marker-end="url(#a91-apl)"/>
+  <text x="140" y="506" class="t" style="font-size:12px">vacío · «saludo terminado»</text>
+
+  <line x1="690" y1="562" x2="422" y2="562" class="ln s-apl" style="stroke-width:3" marker-end="url(#a91-apl)"/>
+  <text x="430" y="556" class="t t-b" style="font-size:12px">⑨ Access-Accept</text>
+  <text x="430" y="580" class="t" style="font-size:12px">EAP-Success + clave para el punto</text>
+  <text x="430" y="596" class="t" style="font-size:12px">de acceso (MS-MPPE, cifrada)</text>
+
+  <line x1="420" y1="620" x2="132" y2="620" class="ln s-enl" style="stroke-width:3" marker-end="url(#a91-enl)"/>
+  <text x="140" y="614" class="t t-b" style="font-size:12px">⑩ EAP-Success</text>
+
+  <g class="t t-xs t-b">
+    <path d="M820 110v80" class="ln s-enl" style="stroke-width:3"/><text x="832" y="142" class="k-enl">IDENTIDAD</text><text x="832" y="158" class="t-m">1 ida y vuelta</text>
+    <path d="M820 204v44" class="ln s-apl" style="stroke-width:3"/><text x="832" y="222" class="k-apl">INICIO</text><text x="832" y="238" class="t-m">1 ida y vuelta</text>
+    <path d="M820 262v262" class="ln s-apl" style="stroke-width:3"/><text x="832" y="374" class="k-apl">SALUDO TLS</text><text x="832" y="390" class="t-m">6 a 9 idas y vueltas,</text><text x="832" y="406" class="t-m">según los pedazos</text>
+    <path d="M820 546v80" class="ln s-apl" style="stroke-width:3"/><text x="832" y="580" class="k-apl">RESULTADO</text><text x="832" y="596" class="t-m">media ida y vuelta</text>
+  </g>
+  <text x="480" y="684" text-anchor="middle" class="t t-m" style="font-size:12px">El punto de acceso no abre el sobre: copia el EAP de un lado al otro. Las líneas punteadas no llevan datos de TLS.</text>
+</svg></div><figcaption><b>Un EAP-TLS completo, con TLS 1.2.</b> Tres participantes: la laptop (el suplicante), el punto de acceso y el servidor <code>aaa-1</code>; el tiempo corre hacia abajo. Entre la laptop y el punto de acceso, EAP viaja sobre la red local (flechas verdes); entre el punto de acceso y <code>aaa-1</code>, el mismo EAP va metido en RADIUS (flechas rosadas). En ① y ② se pide y se da la identidad externa; en ③ el servidor propone EAP-TLS; de ④ a ⑦ va el saludo TLS, con el certificado del servidor partido en varios pedazos que la laptop confirma uno por uno; en ⑧ el servidor cierra el saludo; en ⑨ RADIUS entrega el Access-Accept con la clave para el punto de acceso, y en ⑩ la laptop recibe el EAP-Success. A la derecha, cuántas idas y vueltas cuesta cada fase.</figcaption></figure><div class="prose"><p>Los pedazos importan. Una cadena de certificados pesa entre 2 y 5 kilobytes, y un paquete RADIUS no debería pasar de unos 1.200 bytes de EAP para no fragmentarse en la red. Por eso el servidor parte su mensaje (la bandera <i>More fragments</i> dice «hay más») y espera un mensaje vacío de la laptop por cada pedazo antes de mandar el siguiente. Cada pedazo es una ida y vuelta completa por la red: un EAP-TLS con certificados grandes puede costar diez o doce idas y vueltas. Si el servidor está lejos, se nota.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Abre un EAP-TLS real en Wireshark</h3></div><p>Vas a descargar una captura pública de la biblioteca de ejemplos de <b>Wireshark</b>, el analizador de tráfico gratuito, y a recorrer un EAP-TLS completo hecho por una laptop contra un punto de acceso. No captura nada de tu red: solo abre un archivo. Necesitas Wireshark instalado.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -L -o wpa-eap-tls.pcap.gz https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/wpa-eap-tls.pcap.gz</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -L -o wpa-eap-tls.pcap.gz https://wiki.wireshark.org/uploads/__moin_import__/attachments/SampleCaptures/wpa-eap-tls.pcap.gz</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Abre el archivo con Wireshark (lee el <code>.gz</code> sin descomprimirlo) y escribe el filtro <code>eap</code>.</span></li><li><span>Mira la trama 4: es el EAP-Response/Identity. Anota la identidad que manda la laptop.</span></li><li><span>Mira las tramas 7, 9, 11 y 13: son los pedazos del servidor. Abre la capa <b>Extensible Authentication Protocol</b> y busca las banderas (<i>Flags</i>) y el largo total del mensaje TLS.</span></li><li><span>Cambia el filtro a <code>tls.handshake.type == 11</code> (el mensaje <i>Certificate</i>) y abre los certificados: del servidor y del cliente.</span></li></ol><p><b>Qué observar:</b> la identidad viaja en claro y es un nombre de usuario real, no <code>anonymous</code>: esta captura es de un equipo de laboratorio sin privacidad configurada. El servidor manda unos 3.600 bytes de TLS en cuatro pedazos de 1.024, cada uno con la bandera <i>More fragments</i> menos el último, y la laptop contesta cada uno con un EAP vacío. Y el certificado <b>del cliente</b> también se lee completo, con su nombre: con TLS 1.0, 1.1 o 1.2, ese certificado viaja sin cifrar. La sección siguiente explica por qué TLS 1.3 lo esconde. Al final verás el EAP-Success y, después, cuatro tramas EAPOL-Key: el saludo de cuatro pasos del <a href="10-ochocientos-dos-uno-x.html">capítulo 10</a>.</p></div></section>
+<section><h2>EAP-TLS con TLS 1.3: menos rondas y más privacidad</h2><div class="prose"><p>La captura de la práctica muestra los dos defectos de EAP-TLS con las versiones viejas de TLS. Cuesta muchas rondas, y el certificado del cliente viaja a la vista: quien escuche el aire de la sede puede leer el nombre de cada equipo y, si el certificado lleva el nombre de la persona, saber quién entró, a qué hora y desde qué piso.</p><p>La <b><a href="https://www.rfc-editor.org/rfc/rfc9190" target="_blank" rel="noopener">RFC 9190</a></b> (2022) define cómo usar EAP-TLS con <b>TLS 1.3</b>, la versión de 2018 que rediseñó el saludo. Los cambios que importan aquí son dos. El primero: en TLS 1.3, apenas el servidor manda su primer mensaje, los dos lados ya tienen una clave, y <b>todo lo que sigue va cifrado</b>, incluidos los certificados. El del servidor y el del cliente dejan de verse en el aire, y esa privacidad no cuesta ninguna ronda extra: con las versiones viejas, esconder el certificado del cliente exigía un segundo saludo dentro del primero, que casi nadie configuraba. El segundo: si la laptop ya se autenticó antes, puede <b>reanudar</b> (<i>resume</i>) la sesión con un billete que le dio el servidor, sin mandar certificados ni partirlos en pedazos. La reanudación ahorra muchas idas y vueltas, y se nota cada vez que alguien camina por la sede y su teléfono vuelve a conectarse.</p><p>TLS 1.3 obligó a un ajuste. En TLS 1.2, el último mensaje del servidor dejaba claro que el saludo había terminado; en TLS 1.3 el servidor puede seguir mandando cosas después, como los billetes de reanudación. Para que la laptop sepa que ya no vendrá nada más, el servidor manda un único byte, el <b>0x00</b>, cifrado dentro del túnel: es el «listo, terminé», y la laptop lo confirma con un mensaje vacío antes del EAP-Success.</p><p>La clave que deja la conversación también cambia de origen. Con TLS 1.2, los dos lados la calculan con la función de TLS a partir del secreto del saludo y la etiqueta <code>client EAP encryption</code>; con TLS 1.3, la sacan del <b>exportador de claves</b> (<i>key exporter</i>) de TLS con la etiqueta <code>EXPORTER_EAP_TLS_Key_Material</code>. En los dos casos salen 128 bytes: los primeros 64 son la <b>MSK</b> (<i>Master Session Key</i>, clave maestra de sesión), que viaja al punto de acceso, y los otros 64, la <b>EMSK</b> (<i>Extended MSK</i>, MSK extendida), que se reserva para otros usos. TLS por dentro, con sus claves efímeras y sus funciones de derivación, está en <a href="https://aaramirez.github.io/criptografia/temario.html" target="_blank" rel="noopener">«Criptografía»</a>.</p><p>Recorre los tres casos paso a paso. Cambia de versión y mira qué se ve en el aire y cuántos mensajes cuesta.</p></div><div class="lab" id="09-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>EAP-TLS paso a paso</h3></div><p class="hint">Elige TLS 1.2, TLS 1.3 o una reanudación con TLS 1.3 y avanza mensaje por mensaje, del EAP-Request/Identity al Access-Accept. En cada paso mira quién habla, qué lleva el mensaje, qué puede leer el punto de acceso y qué puede leer alguien que escucha el aire. Fíjate en el certificado del cliente: en qué versión se lee y en cuál no.</p><style>
+[id="09-lab-1"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="09-lab-1"] .a9a-pn{fill:var(--ink);font-size:13px;font-weight:700}
+[id="09-lab-1"] .a9a-vida{stroke:var(--line);stroke-width:1.5;stroke-dasharray:3 5}
+[id="09-lab-1"] .a9a-m line{stroke:var(--muted);stroke-width:1.6}
+[id="09-lab-1"] .a9a-m text{fill:var(--muted);font-size:12px}
+[id="09-lab-1"] .a9a-m .n{font-weight:700}
+[id="09-lab-1"] .a9a-m.fut{opacity:.16}
+[id="09-lab-1"] .a9a-m.act line.e{stroke:var(--c-enl);stroke-width:3}
+[id="09-lab-1"] .a9a-m.act line.r{stroke:var(--c-apl);stroke-width:3}
+[id="09-lab-1"] .a9a-m.act text{fill:var(--ink);font-weight:700}
+[id="09-lab-1"] .a9a-m .cifr{fill:var(--c-tra)}
+[id="09-lab-1"] .a9a-m .claro{fill:var(--warm)}
+[id="09-lab-1"] .a9a-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px}
+[id="09-lab-1"] .a9a-box{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--paper);font-size:.9rem;line-height:1.4}
+[id="09-lab-1"] .a9a-box > b:first-child{display:block;font-family:var(--f-display);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+[id="09-lab-1"] .a9a-box.malo{border-color:var(--warm);background:var(--warm-soft)}
+[id="09-lab-1"] .a9a-box.bien{border-color:var(--good);background:var(--good-soft)}
+[id="09-lab-1"] .a9a-box code{font-size:.82rem;word-break:break-all}
+</style>
+<div class="opciones">
+  <label>Versión de TLS
+    <select id="a9a-ver">
+      <option value="12">TLS 1.2 (RFC 5216)</option>
+      <option value="13">TLS 1.3, saludo completo (RFC 9190)</option>
+      <option value="13r">TLS 1.3, reanudación con billete</option>
+    </select></label>
+</div>
+<div class="btns">
+  <button type="button" id="a9a-ant">◀ Anterior</button>
+  <button type="button" id="a9a-sig" class="primary">Siguiente mensaje ▶</button>
+  <button type="button" id="a9a-cero">Volver al principio</button>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a9a-svg" viewBox="0 0 600 420" role="img" aria-label="Diagrama de la autenticación EAP-TLS: los mensajes entre la laptop, el punto de acceso y aaa-1, con el actual resaltado"></svg></div>
+<div class="readout texto" id="a9a-out" aria-live="polite"></div>
+<div class="a9a-grid">
+  <div class="a9a-box" id="a9a-lleva"></div>
+  <div class="a9a-box" id="a9a-ap"></div>
+  <div class="a9a-box" id="a9a-espia"></div>
+</div>
+<p class="hint">Simplificado: los tamaños son de una cadena de certificados típica (unos 3.600 bytes del servidor) y los pedazos, de 1.024 bytes. La clave que se muestra al final es inventada.</p></div></section>
+<section><h2>PEAP: un túnel TLS y adentro MS-CHAPv2</h2><div class="prose"><p>EAP-TLS pide un certificado en cada equipo. Muchas empresas, sobre todo las que ya tienen <b>Active Directory</b>, el directorio de Microsoft donde viven los usuarios y las contraseñas, prefirieron otro camino: que solo el servidor tenga certificado y que el usuario entre con la misma contraseña que usa para abrir su sesión de Windows. Para eso nació <b>PEAP</b> (<i>Protected EAP</i>, EAP protegido), escrito por Microsoft, Cisco y RSA a comienzos de los dos mil. No llegó a ser RFC: lo describe una especificación pública de Microsoft y un borrador del IETF que quedó como referencia. Es el tipo EAP 25.</p><p>PEAP funciona en dos fases:</p><ul><li><b>Fase 1, el túnel.</b> La laptop y el servidor hacen un saludo TLS, pero solo el servidor presenta certificado. Al terminar hay un túnel cifrado entre la laptop y el servidor AAA, que atraviesa el punto de acceso sin que este pueda leerlo.</li><li><b>Fase 2, adentro del túnel.</b> Por ese túnel corre <b>otra</b> conversación EAP, casi siempre <b>EAP-MSCHAPv2</b>: el desafío y respuesta de Microsoft que vimos en el <a href="02-probar-quien-eres.html">capítulo 2</a>. El usuario prueba que conoce su contraseña sin mandarla, y el servidor contesta con su propia prueba de que también la conoce.</li></ul><p>La identidad también tiene dos capas. Afuera, en el EAP-Response/Identity, va <code>anonymous@fibraejemplo.example</code>; adentro del túnel, donde nadie la ve, va la identidad verdadera, <code>graciela@fibraejemplo.example</code>. Así, un espía en el aire sabe que alguien de Fibra Ejemplo se conectó, pero no quién.</p><p>PEAP es el método más común en redes corporativas porque lo traen todos los sistemas operativos y porque reutiliza lo que la empresa ya tiene: el directorio y sus contraseñas. Su debilidad es la que vimos en el capítulo 2: <b>MS-CHAPv2 está roto</b>. Quien capture un desafío y su respuesta puede reducir el problema a encontrar una sola clave DES, algo que hoy es cuestión de horas con equipo especializado, sin importar lo larga que sea la contraseña. Dentro del túnel eso no importa, porque el espía no ve el MS-CHAPv2. Fuera del túnel, o dentro de un túnel con el impostor, importa todo.</p><p>PEAP agrega una protección más: el <b>enlace criptográfico</b> (<i>cryptobinding</i>), un valor que demuestra que la fase 1 y la fase 2 ocurrieron con el mismo servidor. Sin él, alguien podría reenviar la conversación interna por otro túnel. Conviene exigirlo cuando el servidor y los equipos lo soportan.</p></div><figure class="fig fig-esquema" id="09-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 500" style="min-width:760px" role="img" aria-label="Cuatro métodos EAP dibujados como cajas anidadas. EAP-TLS: en el aire va la identidad externa y adentro un saludo TLS con certificado del servidor y del cliente; el servidor guarda solo la CA en la que confía. PEAP: un túnel TLS con certificado del servidor y adentro EAP-MSCHAPv2 con la identidad verdadera; el servidor necesita la contraseña o su hash NT. EAP-TTLS: un túnel TLS con certificado del servidor y adentro PAP con la contraseña; el servidor puede guardar un hash lento o preguntar al directorio por LDAP. TEAP: un túnel TLS que lleva primero la autenticación del equipo y después la del usuario, unidas por un enlace criptográfico">
+  <g class="t t-b"><text x="127" y="30" text-anchor="middle">EAP-TLS</text><text x="362" y="30" text-anchor="middle">PEAP</text><text x="597" y="30" text-anchor="middle">EAP-TTLS</text><text x="832" y="30" text-anchor="middle">TEAP</text></g>
+  <g class="t t-m" style="font-size:12px"><text x="127" y="48" text-anchor="middle">RFC 5216 y 9190 · tipo 13</text><text x="362" y="48" text-anchor="middle">Microsoft · tipo 25</text><text x="597" y="48" text-anchor="middle">RFC 5281 · tipo 21</text><text x="832" y="48" text-anchor="middle">RFC 9930 · tipo 55</text></g>
+
+  
+  <g>
+    <rect x="20" y="62" width="215" height="330" rx="12" class="d-inet"/>
+    <rect x="255" y="62" width="215" height="330" rx="12" class="d-inet"/>
+    <rect x="490" y="62" width="215" height="330" rx="12" class="d-inet"/>
+    <rect x="725" y="62" width="215" height="330" rx="12" class="d-inet"/>
+  </g>
+  <g class="t" style="font-size:12px">
+    <text x="34" y="84" class="k-inet t-b">En el aire</text><text x="34" y="100" class="t-mono" style="font-size:11px">anonymous@fibraejemplo…</text>
+    <text x="269" y="84" class="k-inet t-b">En el aire</text><text x="269" y="100" class="t-mono" style="font-size:11px">anonymous@fibraejemplo…</text>
+    <text x="504" y="84" class="k-inet t-b">En el aire</text><text x="504" y="100" class="t-mono" style="font-size:11px">anonymous@fibraejemplo…</text>
+    <text x="739" y="84" class="k-inet t-b">En el aire</text><text x="739" y="100" class="t-mono" style="font-size:11px">anonymous@fibraejemplo…</text>
+  </g>
+
+  
+  <rect x="34" y="114" width="187" height="262" rx="10" class="c-tra"/>
+  <rect x="269" y="114" width="187" height="262" rx="10" class="c-tra"/>
+  <rect x="504" y="114" width="187" height="262" rx="10" class="c-tra"/>
+  <rect x="739" y="114" width="187" height="262" rx="10" class="c-tra"/>
+  <g class="t" style="font-size:12px">
+    <text x="48" y="136" class="k-tra t-b">Saludo TLS</text><text x="48" y="154">certificado del servidor</text><text x="48" y="170" class="t-b">y certificado del cliente</text>
+    <text x="283" y="136" class="k-tra t-b">Túnel TLS (fase 1)</text><text x="283" y="154">solo certificado</text><text x="283" y="170">del servidor</text>
+    <text x="518" y="136" class="k-tra t-b">Túnel TLS (fase 1)</text><text x="518" y="154">solo certificado</text><text x="518" y="170">del servidor</text>
+    <text x="753" y="136" class="k-tra t-b">Túnel TLS</text><text x="753" y="154">certificado del servidor</text><text x="753" y="170">(y a veces del equipo)</text>
+  </g>
+
+  
+  <rect x="48" y="188" width="159" height="172" rx="8" class="caja" style="stroke-dasharray:4 4"/>
+  <g class="t t-m" style="font-size:12px"><text x="127" y="262" text-anchor="middle">no hay segunda</text><text x="127" y="278" text-anchor="middle">conversación:</text><text x="127" y="294" text-anchor="middle">la prueba es la firma</text></g>
+
+  <rect x="283" y="188" width="159" height="172" rx="8" class="c-apl"/>
+  <g class="t" style="font-size:12px"><text x="296" y="210" class="k-apl t-b">Fase 2: EAP-MSCHAPv2</text><text x="296" y="230" class="t-mono" style="font-size:11px">graciela@fibraejemplo…</text><text x="296" y="254">desafío y respuesta</text><text x="296" y="270">con la contraseña</text><text x="296" y="294">+ enlace criptográfico</text><text x="296" y="310">(si se exige)</text></g>
+
+  <rect x="518" y="188" width="159" height="172" rx="8" class="c-apl"/>
+  <g class="t" style="font-size:12px"><text x="531" y="210" class="k-apl t-b">Fase 2: PAP</text><text x="531" y="230" class="t-mono" style="font-size:11px">graciela@fibraejemplo…</text><text x="531" y="254">la contraseña tal cual,</text><text x="531" y="270">protegida solo</text><text x="531" y="286">por el túnel</text></g>
+
+  <rect x="753" y="188" width="159" height="76" rx="8" class="c-enl"/>
+  <g class="t" style="font-size:12px"><text x="766" y="210" class="k-enl t-b">1. El equipo</text><text x="766" y="228">certificado de</text><text x="766" y="244">la laptop LAP-0412</text></g>
+  <rect x="753" y="284" width="159" height="76" rx="8" class="c-apl"/>
+  <g class="t" style="font-size:12px"><text x="766" y="306" class="k-apl t-b">2. El usuario</text><text x="766" y="324">contraseña o</text><text x="766" y="340">certificado propio</text></g>
+  <path d="M832 264v20" class="ln" style="stroke-width:2"/><text x="842" y="279" class="t t-m" style="font-size:11px">enlace</text>
+
+  
+  <g class="t" style="font-size:12px">
+    <text x="20" y="420" class="t-b">El servidor guarda:</text>
+    <text x="127" y="446" text-anchor="middle">solo la CA en la que</text><text x="127" y="462" text-anchor="middle">confía (y la CRL)</text>
+    <text x="362" y="446" text-anchor="middle" class="k-warm">la contraseña en claro</text><text x="362" y="462" text-anchor="middle" class="k-warm">o su hash NT</text>
+    <text x="597" y="446" text-anchor="middle">un hash lento (bcrypt)</text><text x="597" y="462" text-anchor="middle">o pregunta por LDAP</text>
+    <text x="832" y="446" text-anchor="middle">la CA y lo que pida</text><text x="832" y="462" text-anchor="middle">el método del usuario</text>
+  </g>
+  <text x="480" y="492" text-anchor="middle" class="t t-m" style="font-size:12px">Gris: lo que se ve en el aire. Violeta: el túnel TLS. Rosado y verde: lo que viaja adentro, solo legible para el servidor.</text>
+</svg></div><figcaption><b>Cuatro métodos, uno dentro de otro.</b> Cada columna es un método, dibujado como cajas anidadas de afuera hacia adentro. Afuera de todo, la red local o el aire, donde se ve la identidad externa. En EAP-TLS, la caja de adentro es el saludo TLS con certificado en los dos lados, y ahí termina. En PEAP y en EAP-TTLS, la caja TLS solo tiene certificado del servidor y adentro va una segunda conversación: MS-CHAPv2 en PEAP, PAP en EAP-TTLS. En TEAP, el túnel lleva dos conversaciones seguidas, primero la del equipo y después la del usuario, unidas por un enlace criptográfico. Abajo de cada columna, qué tiene que guardar el servidor para verificar.</figcaption></figure></section>
+<section><h2>EAP-TTLS: el túnel con PAP adentro</h2><div class="prose"><p><b>EAP-TTLS</b> (<i>Tunneled TLS</i>, TLS con túnel; <a href="https://www.rfc-editor.org/rfc/rfc5281" target="_blank" rel="noopener">RFC 5281</a>, tipo EAP 21) tiene la misma idea que PEAP, pero es más flexible adentro: en lugar de una segunda conversación EAP, el túnel lleva <b>atributos</b> con el mismo formato de RADIUS. Eso le permite llevar métodos viejos que no son EAP: CHAP, MS-CHAPv2 o el más simple de todos, <b>PAP</b> (<i>Password Authentication Protocol</i>, protocolo de autenticación por contraseña), donde la contraseña viaja tal cual.</p><p>Mandar la contraseña tal cual suena mal, pero adentro de un túnel bien validado tiene una ventaja enorme, la del dilema del almacén del capítulo 2. Con MS-CHAPv2, el servidor tiene que guardar la contraseña en claro o su <b>hash NT</b>, que para un atacante vale lo mismo que la contraseña. Con PAP dentro de TTLS, el servidor recibe la contraseña y la puede comprobar como lo hace cualquier sitio web moderno: contra un <b>hash lento</b> como bcrypt o Argon2, o pasándosela al directorio con un <b>LDAP bind</b> (<i>Lightweight Directory Access Protocol</i>, el protocolo para consultar directorios, que el <a href="14-vpn-mfa-y-directorios.html">capítulo 14</a> trata a fondo). El servidor nunca necesita guardar nada que sirva para entrar en otro lado.</p><p>Por eso EAP-TTLS con PAP es la opción preferida de muchas universidades y de los directorios que no son de Microsoft. Su debilidad es el reverso de esa ventaja: si el túnel se abre con un impostor, el impostor recibe <b>la contraseña en claro</b>, sin necesidad de romper nada.</p><h3>Un aviso sobre la palabra «túnel»</h3><p>En PEAP y en EAP-TTLS, el túnel termina en el servidor AAA, no en el punto de acceso. Cuando hay proxies en el camino, como en las federaciones del <a href="11-federaciones.html">capítulo 11</a>, el túnel atraviesa todos los proxies y termina en el servidor de la casa del usuario. Ningún proxy intermedio ve la contraseña. Esa es una de las razones por las que los túneles hicieron posible que universidades de todo el mundo compartieran su Wi-Fi.</p></div></section>
+<section><h2>TEAP y EAP-FAST: el equipo y el usuario en la misma conexión</h2><div class="prose"><p>Hay una pregunta que ni PEAP ni EAP-TTLS responden bien: <b>¿la laptop es de la empresa?</b> Con PEAP, cualquier equipo con la contraseña de Graciela entra como Graciela, sea su laptop corporativa o la computadora de un cibercafé. Con EAP-TLS se sabe qué equipo es, pero no quién lo está usando. Muchas empresas resolvían esto autenticando dos veces: el equipo al encenderse, con su certificado, y el usuario al iniciar sesión, con su contraseña. Son dos conexiones distintas, y RADIUS no tiene manera de saber que la segunda vino del mismo equipo que la primera.</p><p><b>TEAP</b> (<i>Tunnel Extensible Authentication Protocol</i>, protocolo EAP con túnel; tipo EAP 55) lo resuelve con un túnel que lleva <b>varias conversaciones encadenadas</b>: primero el equipo prueba quién es (con su certificado), luego el usuario (con su contraseña o con su propio certificado), y un enlace criptográfico ata las dos al mismo túnel. El servidor puede decidir con las dos respuestas a la vez: «equipo de la empresa y usuaria del NOC» entra a la red del NOC; «usuaria del NOC en un equipo desconocido» entra a la red de invitados. A esta idea se le llama <b>encadenamiento EAP</b> (<i>EAP chaining</i>).</p><p>TEAP se publicó en 2014 como <a href="https://www.rfc-editor.org/rfc/rfc7170" target="_blank" rel="noopener">RFC 7170</a> y en febrero de 2026 se reemplazó por la <b><a href="https://www.rfc-editor.org/rfc/rfc9930" target="_blank" rel="noopener">RFC 9930</a></b>, que corrige errores de la primera versión que hacían que distintas implementaciones no se entendieran. Windows lo incluye desde 2020 y lo soportan FreeRADIUS y las plataformas comerciales de control de acceso.</p><p><b>EAP-FAST</b> (<i>Flexible Authentication via Secure Tunneling</i>, autenticación flexible por túnel seguro; <a href="https://www.rfc-editor.org/rfc/rfc4851" target="_blank" rel="noopener">RFC 4851</a>, tipo 43) es el antecesor de TEAP, creado por Cisco. Su particularidad era que podía abrir el túnel sin certificado de servidor, con una credencial previa llamada <b>PAC</b> (<i>Protected Access Credential</i>, credencial de acceso protegido) que se repartía la primera vez. Hoy se ve en redes con equipos de Cisco más antiguos; para una red nueva, TEAP ocupa su lugar.</p><p>Un último detalle técnico: la <b><a href="https://www.rfc-editor.org/rfc/rfc9427" target="_blank" rel="noopener">RFC 9427</a></b> (2023) define cómo usar PEAP, EAP-TTLS, EAP-FAST y TEAP sobre TLS 1.3, lo mismo que la <a href="https://www.rfc-editor.org/rfc/rfc9190" target="_blank" rel="noopener">RFC 9190</a> hizo para EAP-TLS. La versión de TLS es una casilla más que revisar en el servidor y en los equipos.</p></div></section>
+<section><h2>El error clásico: no validar el certificado del servidor</h2><div class="prose"><p>Volvamos al estacionamiento de la sede. La red <code>FibraEjemplo-Sede</code> falsa es un <b>gemelo malvado</b> (<i>evil twin</i>): un punto de acceso con el mismo nombre que el verdadero, más cerca y con más señal, conectado a un servidor RADIUS del atacante. Las laptops y los teléfonos buscan su red por el nombre y eligen la que se oye mejor. Un teléfono que pasa por el estacionamiento se asocia al gemelo y empieza su EAP como siempre.</p><p>Lo que pasa después depende de <b>una sola casilla</b>: si el teléfono comprueba el certificado del servidor.</p><ul><li><b>Sin validar.</b> El gemelo presenta un certificado cualquiera, hecho por el atacante esa mañana. El teléfono no lo mira, abre el túnel con el impostor y le entrega lo que tenga adentro: con PEAP, el desafío y la respuesta MS-CHAPv2, que el atacante rompe después en su casa; con EAP-TTLS y PAP, directamente la contraseña.</li><li><b>Validando.</b> El teléfono comprueba dos cosas: que el certificado esté firmado por la CA que configuró la empresa, y que el nombre del servidor sea el esperado, <code>aaa.fibraejemplo.example</code>. El certificado del atacante falla las dos, el teléfono corta el saludo y el atacante se queda sin nada.</li><li><b>Con EAP-TLS.</b> Aunque el teléfono no validara, no hay contraseña que robar. Pero validar sigue siendo necesario: sin validación, el teléfono podría quedar conectado a la red del atacante y darle tráfico.</li></ul></div><figure class="fig fig-arquitectura" id="09-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:760px" role="img" aria-label="El gemelo malvado. A la izquierda, el teléfono de un empleado. Arriba, el camino verdadero: el punto de acceso de la sede, con la red FibraEjemplo-Sede, conectado al servidor aaa-1 con un certificado aaa.fibraejemplo.example firmado por la CA de Fibra Ejemplo. Abajo, el camino falso: un punto de acceso del atacante con el mismo nombre de red y más señal, conectado a un RADIUS propio con un certificado hecho por el atacante. En el centro, la decisión: si el teléfono valida la CA y el nombre, corta el saludo con el gemelo; si no valida, abre el túnel con el impostor y le entrega el desafío MS-CHAPv2 o la contraseña">
+  <defs>
+    <marker id="a93-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a93-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+    <symbol id="a93-tel" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></g></symbol>
+    <symbol id="a93-ap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 10a6 6 0 0 1 8 0M5.5 7.5a10 10 0 0 1 13 0"/></g></symbol>
+    <symbol id="a93-srv" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01M12 6.5h5M12 17.5h5"/></g></symbol>
+  </defs>
+
+  <rect x="300" y="20" width="640" height="170" rx="14" class="d-oper"/>
+  <text x="316" y="44" class="t t-xs t-b k-oper">LA SEDE DE FIBRA EJEMPLO</text>
+  <rect x="300" y="260" width="640" height="170" rx="14" class="d-sis"/>
+  <text x="316" y="284" class="t t-xs t-b k-sis">EL ESTACIONAMIENTO: EQUIPOS DEL ATACANTE</text>
+
+  <rect x="20" y="182" width="150" height="96" rx="10" class="caja"/><use href="#a93-tel" x="30" y="196" width="34" height="34" class="ico"/>
+  <text x="70" y="208" class="t t-b">Teléfono</text><text x="70" y="226" class="t" style="font-size:12px">de un empleado</text>
+  <text x="30" y="256" class="t t-m" style="font-size:12px">elige por nombre</text>
+
+  <rect x="340" y="70" width="210" height="96" rx="10" class="caja"/><use href="#a93-ap" x="350" y="86" width="34" height="34" class="ico"/>
+  <text x="392" y="98" class="t t-b">Punto de acceso</text><text x="392" y="116" class="t t-mono" style="font-size:12px">FibraEjemplo-Sede</text>
+  <text x="352" y="150" class="t t-m" style="font-size:12px">señal: −68 dBm</text>
+
+  <rect x="680" y="70" width="230" height="96" rx="10" class="c-apl"/><use href="#a93-srv" x="690" y="86" width="34" height="34" class="ico"/>
+  <text x="732" y="98" class="t t-b">aaa-1</text><text x="732" y="116" class="t t-mono" style="font-size:11px">aaa.fibraejemplo.example</text>
+  <text x="692" y="150" class="t" style="font-size:12px">firmado por la CA de la empresa</text>
+  <line x1="550" y1="118" x2="678" y2="118" class="ln" style="stroke-width:2"/>
+  <text x="614" y="110" text-anchor="middle" class="t t-m" style="font-size:12px">RADIUS</text>
+
+  <rect x="340" y="310" width="210" height="96" rx="10" class="caja" style="stroke:var(--warm);stroke-width:2"/><use href="#a93-ap" x="350" y="326" width="34" height="34" class="ico"/>
+  <text x="392" y="338" class="t t-b">Gemelo malvado</text><text x="392" y="356" class="t t-mono" style="font-size:12px">FibraEjemplo-Sede</text>
+  <text x="352" y="390" class="t k-warm t-b" style="font-size:12px">señal: −45 dBm (más fuerte)</text>
+
+  <rect x="680" y="310" width="230" height="96" rx="10" class="caja" style="stroke:var(--warm);stroke-width:2"/><use href="#a93-srv" x="690" y="326" width="34" height="34" class="ico"/>
+  <text x="732" y="338" class="t t-b">RADIUS del atacante</text><text x="732" y="356" class="t" style="font-size:12px">certificado hecho por él</text>
+  <text x="692" y="390" class="t k-warm" style="font-size:12px">guarda todo lo que recibe</text>
+  <line x1="550" y1="358" x2="678" y2="358" class="ln" style="stroke-width:2;stroke:var(--warm)"/>
+
+  <path d="M292 216 C310 180 318 140 338 124" class="ln" style="stroke-width:2" marker-end="url(#a93-fl)"/>
+  <line x1="170" y1="230" x2="194" y2="230" class="ln" style="stroke-width:2"/><path d="M292 246 C310 290 318 330 338 350" class="ln" style="stroke-width:2.4;stroke:var(--warm)" marker-end="url(#a93-w)"/>
+
+  <rect x="196" y="202" width="96" height="56" rx="8" class="caja" style="stroke-width:2"/>
+  <text x="244" y="224" text-anchor="middle" class="t t-b" style="font-size:12px">¿valida la CA</text><text x="244" y="242" text-anchor="middle" class="t t-b" style="font-size:12px">y el nombre?</text>
+
+  <g class="t" style="font-size:12px">
+    <text x="580" y="214" class="t-b k-oper">Sí valida:</text>
+    <text x="580" y="232">el certificado del gemelo no es de la CA</text>
+    <text x="580" y="248">ni dice aaa.fibraejemplo.example → corta</text>
+    <text x="580" y="440" class="t-b k-warm">No valida:</text>
+    <text x="660" y="440">PEAP entrega el desafío MS-CHAPv2;</text>
+    <text x="660" y="456">EAP-TTLS con PAP, la contraseña en claro</text>
+  </g>
+  <path d="M306 296 l14 14 M320 296 l-14 14" class="ln" style="stroke-width:3;stroke:var(--good)"/>
+  <text x="292" y="330" text-anchor="end" class="t" style="font-size:12px;fill:var(--good)">con validación,</text>
+  <text x="292" y="346" text-anchor="end" class="t" style="font-size:12px;fill:var(--good)">este camino se corta</text>
+</svg></div><figcaption><b>El gemelo malvado en el estacionamiento.</b> A la izquierda, el teléfono de un empleado. Arriba, el camino verdadero: el punto de acceso de la sede y el servidor <code>aaa-1</code>, con el certificado firmado por la CA de Fibra Ejemplo. Abajo, el camino falso: un punto de acceso del atacante con el mismo nombre de red y una señal más fuerte, conectado a un RADIUS propio con un certificado hecho por él. En el centro, la casilla que decide: si el teléfono valida la CA y el nombre del servidor, la flecha hacia el gemelo se corta; si no valida, el túnel se abre con el impostor y por él sale el desafío MS-CHAPv2 (con PEAP) o la contraseña (con EAP-TTLS y PAP).</figcaption></figure><div class="prose"><p>¿Por qué tantas redes no validan? Porque es lo más cómodo. Cuando un usuario configura el Wi-Fi a mano, muchos sistemas muestran un aviso del tipo «¿confías en este certificado?», y la gente aprieta «Aceptar» igual que acepta las cookies. Otros sistemas, si nadie configura la CA, aceptan el primer certificado que ven y lo recuerdan (<i>trust on first use</i>, confiar en el primer uso), lo que protege después pero no el primer día. Y algunos administradores, para que «funcione con todos los equipos», publican instrucciones que dicen literalmente «en la opción Certificado de CA, elija No validar».</p><p>El remedio es configurar la validación <b>desde la empresa</b>, no dejarla en manos del usuario: un perfil de Wi-Fi que llega a cada equipo con la CA correcta y el nombre exacto del servidor, por la herramienta de administración de equipos o con un instalador como el que usa eduroam, que verás en el capítulo 11. <b>WPA3-Enterprise</b> (<i>Wi-Fi Protected Access 3</i>, la versión 3 de la certificación de seguridad del Wi-Fi) apunta en la misma dirección: exige que el equipo valide el certificado del servidor y define cuándo se puede dejar que el usuario lo acepte a mano, una opción llamada <b>UOSC</b> (<i>User Override of Server Certificate</i>, anulación del certificado del servidor por el usuario), que el propio certificado del servidor puede prohibir.</p><p>Ponte del lado del atacante en un laboratorio simulado: el gemelo existe solo en la página.</p></div><div class="lab" id="09-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El punto de acceso falso</h3></div><p class="hint">Monta un gemelo malvado de la red <code>FibraEjemplo-Sede</code> y elige cómo está configurado el teléfono de un empleado: PEAP sin validar, PEAP validando, EAP-TTLS con PAP sin validar o EAP-TLS. Prueba también qué pasa si el usuario acepta el aviso del certificado. Mira qué obtiene el atacante en cada caso y cuánto le cuesta convertirlo en una contraseña.</p><style>
+[id="09-lab-2"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="09-lab-2"] .a9b-box{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="09-lab-2"] .a9b-real{fill:var(--c-apl-s);stroke:var(--c-apl);stroke-width:1.5}
+[id="09-lab-2"] .a9b-mal{fill:var(--warm-soft);stroke:var(--warm);stroke-width:2}
+[id="09-lab-2"] .a9b-t{fill:var(--ink);font-size:13px}
+[id="09-lab-2"] .a9b-tb{fill:var(--ink);font-size:13px;font-weight:700}
+[id="09-lab-2"] .a9b-ts{fill:var(--muted);font-size:12px}
+[id="09-lab-2"] .a9b-tw{fill:var(--warm);font-size:12px;font-weight:700}
+[id="09-lab-2"] .a9b-tg{fill:var(--good);font-size:12px;font-weight:700}
+[id="09-lab-2"] .a9b-ln{stroke:var(--muted);stroke-width:2;fill:none}
+[id="09-lab-2"] .a9b-lw{stroke:var(--warm);stroke-width:3;fill:none}
+[id="09-lab-2"] .a9b-lg{stroke:var(--good);stroke-width:3;fill:none}
+[id="09-lab-2"] .a9b-corte{stroke:var(--good);stroke-width:4}
+[id="09-lab-2"] .a9b-tel{display:grid;grid-template-columns:repeat(25,1fr);gap:3px;margin:8px 0}
+[id="09-lab-2"] .a9b-tel i{display:block;aspect-ratio:1;border-radius:3px;background:var(--grid)}
+[id="09-lab-2"] .a9b-tel i.pierde{background:var(--warm)}
+[id="09-lab-2"] .a9b-tel i.salva{background:var(--good)}
+</style>
+<div class="opciones">
+  <label>Método del teléfono
+    <select id="a9b-met">
+      <option value="peap">PEAP con MS-CHAPv2</option>
+      <option value="ttls">EAP-TTLS con PAP</option>
+      <option value="tls">EAP-TLS (certificado en el teléfono)</option>
+    </select></label>
+  <label>Validación del certificado del servidor
+    <select id="a9b-val">
+      <option value="no">No configurada: acepta cualquiera</option>
+      <option value="aviso">Configurada, pero el usuario puede aceptar el aviso</option>
+      <option value="si">Configurada y obligatoria (CA y nombre)</option>
+    </select></label>
+  <label>Contraseña del empleado
+    <select id="a9b-pw">
+      <option value="debil">Acacias2024 (está en cualquier diccionario)</option>
+      <option value="fuerte">w7-Rio-Lento-Faro-93 (larga, al azar)</option>
+    </select></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Usuarios que aprietan «Aceptar» ante el aviso <output id="a9b-av">40 %</output><input type="range" id="a9b-a" min="0" max="100" step="5" value="40" aria-label="Porcentaje de usuarios que aceptan el aviso del certificado"></label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a9b-svg" viewBox="0 0 600 300" role="img" aria-label="El teléfono, el punto de acceso verdadero y el gemelo malvado, con lo que obtiene el atacante"></svg></div>
+<div class="readout texto" id="a9b-out" aria-live="polite"></div>
+<div class="a9b-tel" id="a9b-tel" aria-hidden="true"></div>
+<p class="hint">Laboratorio simulado: el gemelo malvado existe solo en esta página. Los tiempos para romper MS-CHAPv2 son órdenes de magnitud, no mediciones.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>EAP-TLS y el servidor falso con el código de ejemplo</h3></div><p>Vas a usar el proyecto de ejemplo del curso (<code>aaa-ejemplo</code>, que se descarga de la portada del curso, con su entorno de Python instalado como dice su <code>README.md</code>). Su recorrido EAP-TLS hace un saludo TLS de verdad entre una laptop y <code>aaa-1</code> simulados, con certificados de una CA de laboratorio, y muestra cada mensaje como lo vería el punto de acceso. No usa la red: todo pasa dentro del programa. En la carpeta <code>aaa-ejemplo</code>, con el entorno activado:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m eap.recorrido_tls</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m eap.recorrido_tls --tls12</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m eap.recorrido_tls --servidor-falso</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m eap.recorrido_tls --servidor-falso --sin-validar</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m cap09.solucion</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el recorrido con TLS 1.3 y después con TLS 1.2. Cuenta los pedidos RADIUS y busca la línea que dice si un espía ve el certificado de la laptop.</span></li><li><span>Corre las dos versiones con servidor falso: primero la laptop valida el certificado; después no.</span></li><li><span>Corre la solución del capítulo, que repite lo mismo con PEAP.</span></li></ol><p><b>Qué observar:</b> con TLS 1.2 el certificado de la laptop viaja sin cifrar y con TLS 1.3, no; los pedazos llevan las banderas de largo y de «hay más», y al final de TLS 1.3 aparece el byte <code>0x00</code>. Con el servidor falso y la validación activa, la laptop corta con «unable to get local issuer certificate» (no conoce a quien firmó ese certificado) y no entrega nada. Sin validar, se une a la red del atacante: con EAP-TLS no regala ninguna contraseña, pero con PEAP, como muestra la solución, entrega su MS-CHAPv2, y un diccionario encuentra la contraseña débil.</p></div><div class="prose"><p>Mira ahora qué hace tu propia computadora cuando el nombre del servidor no coincide. Lo vas a probar con un sitio web, porque el certificado de un servidor web y el de un servidor RADIUS se validan igual.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Valida un certificado como lo hace el suplicante</h3></div><p>Vas a usar <b>openssl</b>, la herramienta de línea de comandos de TLS, para abrir un saludo TLS con un servidor público y pedirle que valide el certificado contra el nombre esperado. En Windows usa la terminal <b>Git Bash</b>, que trae openssl. Solo te conectas a un sitio web público, como lo haría tu navegador.</p><div class="cmds"><div class="cmd-panel" data-so="win"><p class="cmd-nota">Windows (Git Bash), macOS y Linux</p><div class="cmd-l"><code>openssl s_client -connect www.rfc-editor.org:443 -servername www.rfc-editor.org -verify_hostname www.rfc-editor.org -brief &lt;/dev/null</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>openssl s_client -connect www.rfc-editor.org:443 -servername www.rfc-editor.org -verify_hostname aaa.fibraejemplo.example -brief &lt;/dev/null</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>openssl s_client -connect www.rfc-editor.org:443 -servername www.rfc-editor.org -verify_hostname aaa.fibraejemplo.example -verify_return_error -brief &lt;/dev/null</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el primer comando: le pides a openssl que compruebe que el certificado sea del nombre correcto. Anota la línea <code>Verification:</code>.</span></li><li><span>Corre el segundo: ahora le dices que esperas hablar con <code>aaa.fibraejemplo.example</code>. Anota el error y fíjate si la conexión se establece igual.</span></li><li><span>Corre el tercero, que agrega <code>-verify_return_error</code>: «si la validación falla, corta».</span></li></ol><p><b>Qué observar:</b> en el primero, <code>Verification: OK</code> y la cadena firmada por una CA pública. En el segundo aparece <code>verify error:num=62:hostname mismatch</code> («el nombre no coincide») y, sin embargo, la línea siguiente dice <code>CONNECTION ESTABLISHED</code>: openssl avisa pero sigue, exactamente como un suplicante mal configurado que muestra un aviso y deja pasar. En el tercero el saludo se corta con <code>certificate verify failed</code>: así se comporta un suplicante bien configurado frente a un gemelo malvado. Las palabras exactas cambian un poco según la versión de openssl.</p></div></section>
+<section><h2>Repartir certificados a cientos de equipos</h2><div class="prose"><p>Validar el certificado del servidor y, sobre todo, usar EAP-TLS, obliga a tener una <b>PKI</b> (<i>Public Key Infrastructure</i>, infraestructura de clave pública): quién emite los certificados, cómo llegan a cada equipo, cuándo vencen y cómo se anulan. Para la red interna no hace falta, ni conviene, comprar certificados a una CA pública: cualquier persona puede comprar un certificado público para un nombre propio, y una laptop que confía en «cualquier CA pública» confiaría también en el certificado del atacante para <code>wifi-gratis.example</code>. Lo correcto es una <b>CA propia</b> (<i>private CA</i>) de la empresa, en la que solo confían los equipos de la empresa.</p><p>En Fibra Ejemplo, Irene y Graciela montan la PKI así:</p><ul><li><b>Una CA raíz</b> que vive apagada, guardada fuera de línea, y que solo firma a la CA que trabaja.</li><li><b>Una CA emisora</b> que firma los certificados del día a día: el de <code>aaa-1</code> y <code>aaa-2</code> (con el nombre <code>aaa.fibraejemplo.example</code>) y el de cada laptop y teléfono de la empresa. Todos los certificados de los ejemplos del curso son de laboratorio.</li><li><b>Inscripción automática</b> (<i>auto-enrollment</i>): cada equipo pide su certificado solo, sin que nadie copie archivos. Hay varios protocolos públicos para eso: <b>SCEP</b> (<i>Simple Certificate Enrollment Protocol</i>, protocolo simple de inscripción de certificados, <a href="https://www.rfc-editor.org/rfc/rfc8894" target="_blank" rel="noopener">RFC 8894</a>), <b>EST</b> (<i>Enrollment over Secure Transport</i>, inscripción sobre transporte seguro, <a href="https://www.rfc-editor.org/rfc/rfc7030" target="_blank" rel="noopener">RFC 7030</a>) y las políticas de grupo del directorio de Microsoft. En los teléfonos y las laptops administrados, una herramienta de <b>gestión de dispositivos móviles</b> (<i>Mobile Device Management</i>, MDM) entrega en un solo paquete el certificado, la CA y el perfil de Wi-Fi con la validación ya puesta.</li><li><b>Renovación</b> antes de vencer, automática, con avisos para los equipos que no se renuevan.</li><li><b>Revocación</b> (<i>revocation</i>): cuando se pierde una laptop, su certificado se anula. El servidor AAA lo sabe consultando la lista de certificados revocados (<b>CRL</b>, <i>Certificate Revocation List</i>) o preguntando por <b>OCSP</b> (<i>Online Certificate Status Protocol</i>, protocolo de estado de certificados en línea).</li></ul></div><figure class="fig fig-flujo" id="09-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 440" style="min-width:760px" role="img" aria-label="La vida de un certificado de equipo. La CA raíz, fuera de línea, firma una sola vez a la CA emisora. La laptop nueva genera su clave privada, que nunca sale de ella, y pide un certificado por inscripción automática con SCEP, EST o la herramienta de administración. La CA emisora firma el certificado y la herramienta entrega también la CA y el perfil de Wi-Fi con la validación del servidor. La laptop hace EAP-TLS contra aaa-1. Abajo, la renovación antes de vencer y la revocación cuando la laptop se pierde, publicada en una CRL o por OCSP, que aaa-1 consulta en cada autenticación">
+  <defs>
+    <marker id="a94-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker>
+    <marker id="a94-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a94-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--warm)"/></marker>
+  </defs>
+
+  <rect x="20" y="40" width="160" height="110" rx="10" class="caja" style="stroke-dasharray:5 4"/>
+  <text x="100" y="66" text-anchor="middle" class="t t-b">CA raíz</text>
+  <g class="t" style="font-size:12px"><text x="100" y="88" text-anchor="middle">apagada, fuera</text><text x="100" y="104" text-anchor="middle">de línea</text><text x="100" y="130" text-anchor="middle" class="t-m">firma una vez</text></g>
+
+  <rect x="240" y="40" width="180" height="110" rx="10" class="c-tra"/>
+  <text x="330" y="66" text-anchor="middle" class="t t-b">CA emisora</text>
+  <g class="t" style="font-size:12px"><text x="330" y="88" text-anchor="middle">firma los certificados</text><text x="330" y="104" text-anchor="middle">de servidores y equipos</text><text x="330" y="130" text-anchor="middle" class="k-tra t-b">vigencia típica: 1 año</text></g>
+
+  <rect x="500" y="40" width="190" height="110" rx="10" class="c-enl"/>
+  <text x="595" y="66" text-anchor="middle" class="t t-b">Laptop LAP-0412</text>
+  <g class="t" style="font-size:12px"><text x="595" y="88" text-anchor="middle">genera su clave privada</text><text x="595" y="104" text-anchor="middle">(nunca sale del equipo)</text><text x="595" y="130" text-anchor="middle" class="k-enl t-b">recibe certificado, CA y perfil</text></g>
+
+  <rect x="770" y="40" width="170" height="110" rx="10" class="c-apl"/>
+  <text x="855" y="66" text-anchor="middle" class="t t-b">aaa-1</text>
+  <g class="t" style="font-size:12px"><text x="855" y="88" text-anchor="middle">verifica la firma</text><text x="855" y="104" text-anchor="middle">de la CA emisora</text><text x="855" y="130" text-anchor="middle" class="k-apl t-b">y que no esté revocado</text></g>
+
+  <line x1="180" y1="95" x2="238" y2="95" class="ln" style="stroke-width:2" marker-end="url(#a94-fl)"/>
+  <path d="M500 78 H424" class="ln" style="stroke-width:2" marker-end="url(#a94-fl)"/>
+  <text x="462" y="70" text-anchor="middle" class="t" style="font-size:12px">① pide</text>
+  <path d="M422 116 H498" class="ln" style="stroke-width:2" marker-end="url(#a94-fl)"/>
+  <text x="462" y="136" text-anchor="middle" class="t" style="font-size:12px">② firma</text>
+  <line x1="690" y1="95" x2="768" y2="95" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a94-apl)"/>
+  <text x="729" y="86" text-anchor="middle" class="t k-apl t-b" style="font-size:12px">③ EAP-TLS</text>
+
+  <rect x="240" y="190" width="450" height="60" rx="10" class="caja"/>
+  <text x="256" y="214" class="t t-b" style="font-size:12px">Cómo llega, sin copiar archivos a mano</text>
+  <text x="256" y="236" class="t" style="font-size:12px">SCEP (RFC 8894) · EST (RFC 7030) · políticas del directorio · MDM</text>
+
+  <rect x="20" y="300" width="440" height="110" rx="10" class="caja"/>
+  <text x="36" y="326" class="t t-b">Renovación</text>
+  <g class="t" style="font-size:12px"><text x="36" y="348">la laptop pide un certificado nuevo semanas antes</text><text x="36" y="366">de vencer; un aviso marca a la que no lo hizo</text><text x="36" y="392" class="t-m">si nadie renueva, el lunes el equipo no entra</text></g>
+  <rect x="500" y="300" width="440" height="110" rx="10" class="caja" style="stroke:var(--warm);stroke-width:1.6"/>
+  <text x="516" y="326" class="t t-b k-warm">Revocación</text>
+  <g class="t" style="font-size:12px"><text x="516" y="348">se pierde la laptop: la CA la marca como anulada</text><text x="516" y="366">y lo publica en la CRL o la responde por OCSP</text><text x="516" y="392" class="t-m">aaa-1 la consulta en cada autenticación</text></g>
+  <path d="M595 150 V170 H210 V300" class="ln ln-d" style="stroke-width:1.6" marker-end="url(#a94-fl)"/>
+  <path d="M855 300 V150" class="ln ln-d" style="stroke-width:1.6;stroke:var(--warm)" marker-end="url(#a94-w)"/>
+  <text x="866" y="270" class="t k-warm" style="font-size:12px">consulta</text>
+</svg></div><figcaption><b>La vida de un certificado de equipo.</b> De izquierda a derecha: la CA raíz, fuera de línea, firma una sola vez a la CA emisora; la laptop nueva genera su clave privada, que nunca sale de ella, y pide un certificado por inscripción automática; la CA emisora lo firma y la herramienta de administración entrega también la CA y el perfil de Wi-Fi. Con eso la laptop hace EAP-TLS contra <code>aaa-1</code>. Abajo, el ciclo que no se puede olvidar: la renovación antes de vencer y la revocación cuando el equipo se pierde, que <code>aaa-1</code> consulta en cada autenticación.</figcaption></figure><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región renovó un viernes el certificado de su servidor RADIUS corporativo, que vencía el lunes. El nuevo lo emitió otra CA, porque la anterior había cambiado de proveedor. El lunes a las ocho, los equipos que validaban bien el certificado (justamente los mejor configurados) se negaron a conectarse al Wi-Fi: la CA nueva no estaba en sus perfiles. Los que no validaban nada se conectaron sin problema. La mesa de ayuda pasó la mañana diciendo «acepte el aviso», es decir, enseñando a la gente a caer en un gemelo malvado. La lección tiene dos partes: la CA del servidor se cambia distribuyendo <b>antes</b> la nueva a todos los perfiles, con semanas de margen, y el vencimiento del certificado del servidor se vigila como una alarma del NOC, no como una fecha en un calendario personal.</p></div></section>
+<section><h2>Cuál elegir según la empresa, los equipos y el riesgo</h2><div class="prose"><p>No hay un método mejor para todos. Hay preguntas que ordenan la decisión:</p><div class="tbl"><table><thead><tr><th>Pregunta</th><th>Si la respuesta es sí</th><th>Método que encaja</th></tr></thead><tbody><tr><td>¿Los equipos son de la empresa y están administrados?</td><td>Se puede repartir un certificado a cada uno</td><td><b>EAP-TLS</b>, con TLS 1.3 si los equipos lo soportan</td></tr><tr><td>¿Hay que saber a la vez qué equipo y qué persona?</td><td>Equipo de la empresa y usuario del directorio</td><td><b>TEAP</b> con encadenamiento</td></tr><tr><td>¿El directorio es Active Directory y los equipos son de todo tipo?</td><td>Contraseña del directorio, sin certificado en cada equipo</td><td><b>PEAP</b> con MS-CHAPv2, con validación obligatoria por perfil</td></tr><tr><td>¿Las contraseñas deben guardarse con <i>hash</i> lento o validarse con LDAP?</td><td>El servidor necesita ver la contraseña</td><td><b>EAP-TTLS</b> con PAP, con validación obligatoria por perfil</td></tr><tr><td>¿Es una red pública o de invitados?</td><td>No hay credenciales de la empresa</td><td>Ninguno de estos: portal de invitados o federación (capítulo 11)</td></tr></tbody></table></div><p>En la sede de Fibra Ejemplo, Irene decide un plan en dos etapas. Las laptops y teléfonos de la empresa pasan a EAP-TLS, con certificados que reparte la herramienta de administración. Mientras tanto, la red sigue aceptando PEAP para los equipos que todavía no tienen certificado, pero solo con perfiles que obligan a validar <code>aaa.fibraejemplo.example</code>, y los PEAP entran a una VLAN con menos permisos. La meta es apagar PEAP en un año. Las impresoras y las cámaras, que no saben hacer nada de esto, son tema del capítulo siguiente.</p></div><div class="ml"><b>En la práctica</b><p>Cuando alguien llama a la mesa de ayuda porque «el Wi-Fi me pide aceptar un certificado», la respuesta correcta casi nunca es «acéptelo». Si el equipo es de la empresa, el aviso significa que su perfil no tiene la CA o que algo cambió en el servidor, y hay que revisarlo. Si el aviso aparece en un lugar raro (el estacionamiento, un café cercano), puede ser un gemelo malvado: se le pide a la persona que no acepte y se avisa a seguridad. En el servidor AAA, las autenticaciones que empiezan y nunca terminan, con el saludo TLS cortado por el cliente, son la huella de equipos que rechazan el certificado: un pico de esas después de un cambio dice que el cambio rompió algo.</p></div><div class="prose"><p>La idea con la que cierra este capítulo es simple de decir y fácil de olvidar: <b>un túnel cifra la conversación, pero no dice con quién se habla. Lo dice el certificado del servidor, y alguien tiene que mirarlo.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia de fondo hay entre EAP-TLS y PEAP?</summary><p>En EAP-TLS los dos lados prueban su identidad con certificados y no viaja ninguna contraseña; en PEAP solo el servidor tiene certificado, se abre un túnel TLS y adentro el usuario prueba su contraseña con MS-CHAPv2.</p></details><details><summary>¿Por qué con TLS 1.3 el certificado del cliente ya no se ve en el aire?</summary><p>Porque en TLS 1.3 los dos lados tienen una clave desde el primer mensaje del servidor y cifran todo lo que sigue, incluidos los certificados, sin rondas extra; con TLS 1.2 el certificado del cliente viaja sin cifrar.</p></details><details><summary>¿Qué ventaja tiene EAP-TTLS con PAP para guardar las contraseñas?</summary><p>El servidor recibe la contraseña dentro del túnel y puede compararla con un <i>hash</i> lento como bcrypt o validarla con el directorio por LDAP, sin guardar la contraseña en claro ni su hash NT.</p></details><details><summary>Un teléfono con PEAP se conecta a un gemelo malvado y no valida el certificado. ¿Qué obtiene el atacante?</summary><p>El desafío y la respuesta MS-CHAPv2 del usuario, que puede romper después fuera de línea porque MS-CHAPv2 se reduce a una sola clave DES.</p></details><details><summary>¿Qué dos cosas debe comprobar el suplicante del certificado del servidor?</summary><p>Que esté firmado por la CA que configuró la empresa y que el nombre sea el del servidor esperado, como <code>aaa.fibraejemplo.example</code>.</p></details><details><summary>¿Qué problema resuelve TEAP que PEAP no resuelve?</summary><p>Autenticar en la misma conexión al equipo y al usuario, unidos por un enlace criptográfico, para decidir con las dos identidades a la vez.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un certificado comodín (<i>wildcard</i>) y por qué no se recomienda para el servidor RADIUS?<small>Pista: busca «wildcard certificate EAP server RADIUS».</small></li><li>¿Qué es el secreto hacia adelante (<i>forward secrecy</i>) en TLS y qué tiene que ver con las claves efímeras?<small>Pista: busca «perfect forward secrecy ECDHE».</small></li><li>¿Qué es un módulo TPM y cómo protege la clave privada de una laptop para EAP-TLS?<small>Pista: busca «TPM key attestation certificado de equipo».</small></li><li>¿Qué son las extensiones <i>Extended Key Usage</i> de un certificado y cuáles se esperan en un servidor RADIUS?<small>Pista: busca «EKU server authentication EAP certificate».</small></li><li>¿Cómo funciona OCSP <i>stapling</i> y por qué ayuda cuando el equipo todavía no tiene red?<small>Pista: busca «OCSP stapling EAP-TLS <a href="https://www.rfc-editor.org/rfc/rfc9190" target="_blank" rel="noopener">RFC 9190</a>».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9190" target="_blank" rel="noopener">RFC 9190: EAP-TLS 1.3 (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5216" target="_blank" rel="noopener">RFC 5216: The EAP-TLS Authentication Protocol (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5281" target="_blank" rel="noopener">RFC 5281: EAP-TTLSv0 (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9930" target="_blank" rel="noopener">RFC 9930: TEAP versión 1 (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9427" target="_blank" rel="noopener">RFC 9427: métodos EAP basados en TLS con TLS 1.3 (inglés) <small>norma</small></a><a class="vid" href="https://learn.microsoft.com/windows-server/networking/technologies/extensible-authentication-protocol/windows-11-changes" target="_blank" rel="noopener">Cambios de EAP en Windows 11, con la validación del certificado en WPA3-Enterprise (Microsoft) <small>referencia</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const X={L:70,A:300,S:530};
+  let paso=0, P=[];
+  const anon='anonymous@fibraejemplo.example';
+  function armar(v){
+    const s=[];
+    const id=(t,lleva,ap,esp)=>({t:t,lleva:lleva,ap:ap,esp:esp});
+    s.push({de:'A',a:'L',e:'Request/Identity',r:null,t:'El punto de acceso pregunta «¿quién eres?»',lleva:'EAP-Request/Identity, sin datos.',ap:'Todo: lo escribe él.',esp:'Todo: es un mensaje sin cifrar.'});
+    s.push({de:'L',a:'S',e:'Response/Identity',r:'Access-Request',t:'La laptop da su identidad externa',lleva:'<code>'+anon+'</code>. Solo dice a qué dominio y a qué política mandar el pedido.',ap:'La identidad externa, que copia en <code>User-Name</code> del Access-Request.',esp:'<code>'+anon+'</code>: sabe que alguien de Fibra Ejemplo se conecta, no quién.'});
+    s.push({de:'S',a:'L',e:'EAP-TLS Start',r:'Access-Challenge',rt:1,t:'aaa-1 propone EAP-TLS',lleva:'Tipo EAP 13 con la bandera <b>Start</b>.',ap:'Que el servidor eligió el tipo 13; no lo interpreta.',esp:'Que se usará EAP-TLS.'});
+    if(v==='13r'){
+      s.push({de:'L',a:'S',e:'ClientHello + billete',r:'Access-Request',t:'La laptop pide reanudar',lleva:'ClientHello con el <b>billete</b> (PSK) que le dio aaa-1 la última vez y una clave efímera nueva.',ap:'Bytes de TLS que no entiende.',esp:'Que hay un ClientHello con billete; el billete no revela la identidad.'});
+      s.push({de:'S',a:'L',e:'ServerHello…Finished',r:'Access-Challenge',rt:1,cif:true,t:'aaa-1 acepta el billete y termina su parte',lleva:'ServerHello y, ya cifrados, EncryptedExtensions y Finished. <b>Sin certificados</b>: el billete prueba que ya se conocen.',ap:'Bytes cifrados.',esp:'Solo el ServerHello; el resto va cifrado.'});
+      s.push({de:'L',a:'S',e:'Finished',r:'Access-Request',cif:true,t:'La laptop termina',lleva:'Finished cifrado.',ap:'Bytes cifrados.',esp:'Nada legible.'});
+      s.push({de:'S',a:'L',e:'0x00 (+ billete nuevo)',r:'Access-Challenge',rt:1,cif:true,t:'aaa-1 dice «terminé»',lleva:'Un byte <b>0x00</b> cifrado: la indicación de éxito de RFC 9190. Puede ir con un billete nuevo para la próxima vez.',ap:'Bytes cifrados.',esp:'Nada legible.'});
+      s.push({de:'L',a:'S',e:'vacío',r:'Access-Request',d:true,t:'La laptop confirma',lleva:'Un EAP-TLS sin datos.',ap:'Un mensaje vacío.',esp:'Un mensaje vacío.'});
+    } else {
+      const t13=v==='13';
+      s.push({de:'L',a:'S',e:'ClientHello',r:'Access-Request',t:'La laptop abre el saludo TLS',lleva:'ClientHello: versiones de TLS, un número al azar, los cifrados que conoce'+(t13?' y su parte de la clave efímera (<i>key_share</i>).':'.'),ap:'Bytes de TLS que no entiende.',esp:'El ClientHello completo: versiones y cifrados.'});
+      const tot=3615, fr=[1024,1024,1024,543];
+      for(let k=0;k<4;k++){
+        const ult=k===3;
+        s.push({de:'S',a:'L',e:'pedazo '+(k+1)+' de 4',r:'Access-Challenge',rt:1,cif:t13&&k>0,cert:k===0?'srv':null,t:'aaa-1 manda su parte del saludo (pedazo '+(k+1)+' de 4)',
+          lleva:(k===0?(t13?'ServerHello y, ya cifrados, el certificado <code>aaa.fibraejemplo.example</code>, el pedido de certificado, la firma y el Finished del servidor.':'ServerHello y el certificado <code>aaa.fibraejemplo.example</code>, firmado por la CA emisora de Fibra Ejemplo.'):(ult&&!t13?'El final: intercambio de clave, pedido de certificado y ServerHelloDone.':'Continuación del mismo mensaje.'))+' Pedazo de '+fr[k]+' bytes de un total de '+tot+(ult?'.':'; bandera <b>More fragments</b>.'),
+          ap:'Un pedazo de bytes; copia el EAP-Message al aire.',
+          esp:t13?(k===0?'El ServerHello. El certificado del servidor ya va cifrado.':'Bytes cifrados.'):(k===0?'El certificado del servidor completo (es público).':'El resto del saludo del servidor, sin cifrar.')});
+        if(!ult) s.push({de:'L',a:'S',e:'vacío',r:'Access-Request',d:true,t:'La laptop confirma el pedazo',lleva:'Un EAP-TLS sin datos: «recibido, manda el que sigue».',ap:'Un mensaje vacío.',esp:'Un mensaje vacío.'});
+      }
+      s.push({de:'L',a:'S',e:'certificado cliente 1/2',r:'Access-Request',cif:t13,cert:'cli',t:'La laptop manda su certificado',lleva:'El certificado de la laptop <code>LAP-0412</code>'+(t13?', cifrado dentro del túnel.':'.'),ap:'Bytes de TLS.',esp:t13?'Nada legible: el certificado del cliente va cifrado.':'<b>El certificado de la laptop, con su nombre</b>: quién es y a qué hora entró.',malo:!t13});
+      s.push({de:'S',a:'L',e:'vacío',r:'Access-Challenge',rt:1,d:true,t:'aaa-1 confirma el pedazo',lleva:'Un EAP-TLS sin datos.',ap:'Un mensaje vacío.',esp:'Un mensaje vacío.'});
+      s.push({de:'L',a:'S',e:t13?'firma y Finished 2/2':'clave, firma, Finished 2/2',r:'Access-Request',cif:true,t:'La laptop prueba que tiene la clave privada',lleva:(t13?'CertificateVerify y Finished, cifrados.':'ClientKeyExchange, CertificateVerify (la firma con la clave privada), ChangeCipherSpec y Finished.')+' La firma demuestra que la laptop posee la clave privada de su certificado.',ap:'Bytes de TLS.',esp:t13?'Nada legible.':'La firma y el intercambio de clave; el Finished ya va cifrado.'});
+      if(t13) s.push({de:'S',a:'L',e:'0x00 (+ billete)',r:'Access-Challenge',rt:1,cif:true,t:'aaa-1 dice «terminé»',lleva:'Un byte <b>0x00</b> cifrado (la indicación de éxito de RFC 9190) y, si quiere, un billete para reanudar después.',ap:'Bytes cifrados.',esp:'Nada legible.'});
+      else s.push({de:'S',a:'L',e:'Finished del servidor',r:'Access-Challenge',rt:1,cif:true,t:'aaa-1 cierra el saludo',lleva:'ChangeCipherSpec y Finished del servidor.',ap:'Bytes de TLS.',esp:'Que el saludo terminó.'});
+      s.push({de:'L',a:'S',e:'vacío',r:'Access-Request',d:true,t:'La laptop confirma',lleva:'Un EAP-TLS sin datos.',ap:'Un mensaje vacío.',esp:'Un mensaje vacío.'});
+    }
+    s.push({de:'S',a:'A',e:null,r:'Access-Accept',fin:1,t:'aaa-1 acepta y le da la clave al punto de acceso',lleva:'EAP-Success, la VLAN de la laptop y la <b>MSK</b> partida en <code>MS-MPPE-Recv-Key</code> y <code>MS-MPPE-Send-Key</code>, cifradas con el secreto RADIUS.',ap:'La MSK: con ella hará el saludo de cuatro pasos (capítulo 10).',esp:'Nada: esto viaja por el cable entre el punto de acceso y aaa-1.',bien:true});
+    s.push({de:'A',a:'L',e:'EAP-Success',r:null,fin:2,t:'La laptop recibe el EAP-Success',lleva:'EAP-Success. La laptop ya calculó la misma MSK por su cuenta: <code>'+(v==='12'?'TLS-PRF(«client EAP encryption»)':'TLS-Exporter(«EXPORTER_EAP_TLS_Key_Material»)')+'</code> → 128 bytes: MSK (64) + EMSK (64).',ap:'Que terminó bien.',esp:'Que terminó bien. Lo que sigue va cifrado.',bien:true});
+    return s;
+  }
+  function dibujar(){
+    const n=P.length, H=60+n*22+26;
+    $('#a9a-svg').setAttribute('viewBox','0 0 600 '+H);
+    let h='';
+    [['L','Laptop'],['A','Punto de acceso'],['S','aaa-1']].forEach(([k,nm])=>{h+='<text x="'+X[k]+'" y="22" text-anchor="middle" class="a9a-pn">'+nm+'</text><line x1="'+X[k]+'" y1="32" x2="'+X[k]+'" y2="'+(H-20)+'" class="a9a-vida"/>';});
+    h+='<text x="300" y="'+(H-2)+'" text-anchor="middle" style="font-size:11px"><tspan style="fill:var(--c-tra)">violeta: viaja cifrado</tspan><tspan dx="12" style="fill:var(--warm)">naranja: certificado del cliente en claro</tspan></text>';
+    h+='<text x="185" y="46" text-anchor="middle" style="fill:var(--c-enl);font-size:11px;font-weight:700">EAP en el aire</text><text x="415" y="46" text-anchor="middle" style="fill:var(--c-apl);font-size:11px;font-weight:700">EAP dentro de RADIUS</text>';
+    P.forEach((m,i)=>{
+      const y=62+i*22, cl='a9a-m'+(i>paso?' fut':'')+(i===paso?' act':'');
+      h+='<g class="'+cl+'">';
+      const dash=m.d?' stroke-dasharray="4 3"':'';
+      const seg=(x1,x2,c)=>{const dir=x2>x1?1:-1;return '<line class="'+c+'" x1="'+x1+'" y1="'+y+'" x2="'+(x2-dir*4)+'" y2="'+y+'"'+dash+'/><path d="M'+(x2)+' '+y+' l'+(-dir*8)+' -4 0 8z" style="fill:'+(c==='e'?'var(--c-enl)':'var(--c-apl)')+';opacity:'+(i===paso?1:.6)+'"/>';};
+      if(m.e!==null){ // tramo aire
+        const izq=m.de==='S'||m.de==='A'?[X.A,X.L]:[X.L,X.A];
+        h+=seg(izq[0],izq[1],'e');
+        h+='<text x="'+(X.L+8)+'" y="'+(y-4)+'"><tspan class="n">'+(i+1)+'</tspan> <tspan class="'+(m.cif?'cifr':(m.cert==='cli'?'claro':''))+'">'+m.e+'</tspan></text>';
+      }
+      if(m.r){
+        const der=m.de==='S'?[X.S,X.A]:[X.A,X.S];
+        h+=seg(der[0],der[1],'r');
+        h+='<text x="'+(X.A+8)+'" y="'+(y-4)+'">'+(m.e===null?'<tspan class="n">'+(i+1)+'</tspan> ':'')+m.r+'</text>';
+      }
+      h+='</g>';
+    });
+    $('#a9a-svg').innerHTML=h;
+    const m=P[paso], rts=P.slice(0,paso+1).filter(x=>x.rt).length, total=P.filter(x=>x.rt).length;
+    const v=$('#a9a-ver').value;
+    let fin='';
+    if(paso===P.length-1){
+      const cli=P.some(x=>x.cert==='cli'&&!x.cif);
+      fin='<span class="'+(cli?'warn':'ok')+'">Terminado: '+P.length+' mensajes y '+total+' idas y vueltas con aaa-1. '+(v==='13r'?'Sin certificados: la reanudación es la más corta.':cli?'El certificado de la laptop se vio en el aire.':'Ningún certificado se vio en el aire.')+'</span><span>MSK de ejemplo: <code>3f9a…c41e</code> (64 bytes). La laptop y aaa-1 la calcularon por separado; el punto de acceso la recibió en el Access-Accept.</span>';
+    }
+    $('#a9a-out').innerHTML='<span class="big">Paso '+(paso+1)+' de '+P.length+': '+m.t+'</span><span>Idas y vueltas con aaa-1 hasta aquí: '+rts+' de '+total+'.</span>'+fin;
+    $('#a9a-lleva').innerHTML='<b>Qué lleva</b>'+m.lleva;
+    const ap=$('#a9a-ap'); ap.className='a9a-box'+(m.bien&&m.fin===1?' bien':''); ap.innerHTML='<b>El punto de acceso ve</b>'+m.ap;
+    const es=$('#a9a-espia'); es.className='a9a-box'+(m.malo?' malo':(m.cif?' bien':'')); es.innerHTML='<b>Un espía en el aire ve</b>'+m.esp;
+    $('#a9a-ant').disabled=paso===0; $('#a9a-sig').disabled=paso===P.length-1;
+  }
+  function reset(){P=armar($('#a9a-ver').value);paso=0;dibujar();}
+  $('#a9a-ver').addEventListener('change',reset);
+  $('#a9a-sig').addEventListener('click',()=>{if(paso<P.length-1){paso++;dibujar();}});
+  $('#a9a-ant').addEventListener('click',()=>{if(paso>0){paso--;dibujar();}});
+  $('#a9a-cero').addEventListener('click',()=>{paso=0;dibujar();});
+  reset();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  function resultado(met,val,pw,acepta){
+    // abre el túnel con el gemelo?
+    const abre = val==='no' || (val==='aviso' && acepta);
+    if(!abre) return {abre:false, botin:'Nada. El teléfono ve que el certificado no es de la CA de Fibra Ejemplo ni dice aaa.fibraejemplo.example, y corta el saludo antes de mandar nada.', grave:0};
+    if(met==='tls') return {abre:true, botin:'El certificado público del teléfono (con TLS 1.2 se ve igual en el aire). No hay contraseña que robar ni nada que sirva para entrar a la red verdadera. Pero el teléfono quedó conectado a la red del atacante, que puede intentar ver o desviar su tráfico.', grave:1};
+    if(met==='ttls') return {abre:true, botin:'La contraseña en claro: «'+(pw==='debil'?'Acacias2024':'w7-Rio-Lento-Faro-93')+'». No hace falta romper nada: PAP la manda tal cual dentro del túnel, y el túnel termina en el atacante.', grave:3, tiempo:'inmediato'};
+    return {abre:true, botin:'El desafío y la respuesta MS-CHAPv2 de la usuaria. '+(pw==='debil'?'Con un diccionario, la contraseña sale en segundos.':'Un diccionario no la encuentra, pero el ataque DES del capítulo 2 la reduce a una sola clave de 56 bits: horas o pocos días con equipo especializado, sin importar el largo.'), grave:2, tiempo:pw==='debil'?'segundos':'horas o días'};
+  }
+  function calc(){
+    const met=$('#a9b-met').value, val=$('#a9b-val').value, pw=$('#a9b-pw').value, pa=+$('#a9b-a').value;
+    $('#a9b-av').textContent=pa+' %';
+    $('#a9b-a').disabled=val!=='aviso';
+    const r=resultado(met,val,pw,true), rNo=resultado(met,val,pw,false);
+    const abre = val==='no' || val==='aviso';
+    let h='';
+    h+='<rect x="12" y="110" width="120" height="70" rx="10" class="a9b-box"/><text x="72" y="138" text-anchor="middle" class="a9b-tb">Teléfono</text><text x="72" y="158" text-anchor="middle" class="a9b-ts">'+({peap:'PEAP',ttls:'EAP-TTLS',tls:'EAP-TLS'})[met]+'</text>';
+    h+='<rect x="230" y="20" width="150" height="62" rx="10" class="a9b-box"/><text x="305" y="46" text-anchor="middle" class="a9b-tb">AP de la sede</text><text x="305" y="66" text-anchor="middle" class="a9b-ts">−68 dBm</text>';
+    h+='<rect x="440" y="20" width="148" height="62" rx="10" class="a9b-real"/><text x="514" y="46" text-anchor="middle" class="a9b-tb">aaa-1</text><text x="514" y="66" text-anchor="middle" class="a9b-ts">CA de la empresa</text>';
+    h+='<line x1="380" y1="51" x2="440" y2="51" class="a9b-ln"/>';
+    h+='<rect x="230" y="200" width="150" height="62" rx="10" class="a9b-mal"/><text x="305" y="226" text-anchor="middle" class="a9b-tb">Gemelo malvado</text><text x="305" y="246" text-anchor="middle" class="a9b-tw">−45 dBm</text>';
+    h+='<rect x="440" y="200" width="148" height="62" rx="10" class="a9b-mal"/><text x="514" y="226" text-anchor="middle" class="a9b-tb">RADIUS falso</text><text x="514" y="246" text-anchor="middle" class="a9b-ts">certificado propio</text>';
+    h+='<line x1="380" y1="231" x2="440" y2="231" class="a9b-lw"/>';
+    h+='<path d="M132 130 C180 90 200 60 228 52" class="a9b-ln" stroke-dasharray="4 4"/>';
+    h+='<text x="160" y="122" class="a9b-ts">señal más débil</text>';
+    h+='<path d="M132 160 C180 200 200 225 228 230" class="a9b-lw"/>';
+    h+='<text x="20" y="204" class="a9b-tw">se asocia al gemelo</text>';
+    if(val==='si') h+='<path d="M392 212 l14 14 M406 212 l-14 14" class="a9b-corte"/><text x="399" y="196" text-anchor="middle" class="a9b-tg">corta</text>';
+    else if(val==='aviso') h+='<text x="410" y="190" text-anchor="middle" class="a9b-tw">aviso: ¿confiar?</text>';
+    else h+='<text x="410" y="190" text-anchor="middle" class="a9b-tw">túnel abierto</text>';
+    h+='<text x="300" y="292" text-anchor="middle" class="a9b-ts">El teléfono elige la red por el nombre FibraEjemplo-Sede y por la señal</text>';
+    $('#a9b-svg').innerHTML=h;
+    // 50 teléfonos
+    let pierden=0;
+    if(val==='no') pierden = r.grave>=2?50:0;
+    else if(val==='aviso') pierden = r.grave>=2?Math.round(50*pa/100):0;
+    const conectados = val==='no'?50:(val==='aviso'?Math.round(50*pa/100):0);
+    let cells='';for(let i=0;i<50;i++)cells+='<i class="'+(i<pierden?'pierde':(i<conectados?'':'salva'))+'"></i>';
+    $('#a9b-tel').innerHTML=cells;
+    let txt='';
+    if(val==='aviso'){
+      txt='<span class="big">Con aviso: depende de cada usuario</span><span>Si aprieta «Aceptar»: '+r.botin+'</span><span>Si no acepta: '+rNo.botin+'</span>';
+    } else {
+      txt='<span class="big '+(abre&&r.grave>=2?'warn':'ok')+'">'+(abre?(r.grave>=2?'El atacante obtiene una credencial':(r.grave===1?'El atacante no obtiene contraseñas':'')):'El atacante no obtiene nada')+'</span><span>'+r.botin+'</span>';
+    }
+    if(r.tiempo&&abre) txt+='<span>Tiempo para tener la contraseña: '+r.tiempo+'.</span>';
+    txt+='<span>De 50 empleados que pasan por el estacionamiento: <b>'+pierden+'</b> entregan una credencial (naranja), '+(conectados-pierden)+' quedan conectados al gemelo sin entregar contraseña (gris) y '+(50-conectados)+' lo rechazan (verde).</span>';
+    $('#a9b-out').innerHTML=txt;
+  }
+  ['#a9b-met','#a9b-val','#a9b-pw'].forEach(s=>$(s).addEventListener('change',calc));
+  $('#a9b-a').addEventListener('input',calc);
+  calc();
+})();
+</script>
+</body>
+</html>

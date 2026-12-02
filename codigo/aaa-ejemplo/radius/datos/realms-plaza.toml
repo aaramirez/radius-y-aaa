@@ -1,0 +1,21 @@
+# ============================================================================
+#  Proxy de los puntos de Wi-Fi público de las plazas (capítulo 11). LABORATORIO.
+#  Los clientes de Fibra Ejemplo se autentican en casa (aaa-1); cualquier otro
+#  dominio se manda a la federación, que sabe dónde vive cada institución.
+# ============================================================================
+
+[proxy]
+nombre = "proxy-plaza"
+
+[clientes.AP-PLAZA-1]
+tipo = "wifi-publico"
+secreto = "lab-secreto-ap-plaza"
+
+[realms."fibraejemplo.example"]
+servidores = [ { nombre = "aaa-1", direccion = "127.0.0.1:1812", secreto = "lab-secreto-proxy-aaa" } ]
+
+[realms.LOCAL]
+igual_que = "fibraejemplo.example"
+
+[realms.DEFAULT]        # todo lo que no es de la casa va a la federación
+servidores = [ { nombre = "proxy-federacion", direccion = "127.0.0.1:1952", secreto = "lab-secreto-plaza-federacion" } ]

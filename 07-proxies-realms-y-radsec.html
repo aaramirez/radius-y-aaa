@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Proxies, realms y RadSec · RADIUS y AAA: autenticar, autorizar y contar · RADIUS y AAA: autenticar, autorizar y contar</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="proxies-realms-y-radsec">
+<header class="topbar"><a class="brand" href="index.html"><b>RADIUS</b> y AAA</a><span class="eyebrow">Curso visual e interactivo · Telco</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 07 DE 16</span><h1>Proxies, realms y RadSec: RADIUS entre organizaciones</h1><p class="lede">Un técnico de la contratista entra a la VPN de Fibra Ejemplo con la cuenta de su propia empresa, y nadie en Fibra Ejemplo conoce su clave. El pedido viaja por servidores de dos organizaciones y vuelve con un sí. Este capítulo abre ese viaje: el dominio que decide la ruta, los proxies que la recorren, cómo se nota que un servidor se cayó y cómo se protege el tramo que cruza Internet.</p></header>
+<section><div class="prose"><p>Lunes, 7:10. Hugo, técnico de Cuadrillas del Valle, la contratista que instala para Fibra Ejemplo en Las Acacias, abre la VPN desde su portátil antes de salir a la primera orden del día. En el usuario no escribe una cuenta de Fibra Ejemplo, porque no la tiene: escribe <code>hugo@cuadrillasdelvalle.example</code> y la clave de su empresa. Dos segundos después está adentro, con acceso solo a lo que necesita un técnico de la contratista.</p><p>Nadie en Fibra Ejemplo conoce la clave de Hugo, ni debería conocerla. Cuando Hugo deja la contratista, la contratista da de baja su cuenta y Hugo pierde el acceso a la VPN de Fibra Ejemplo en el mismo minuto, sin que Irene, la responsable de seguridad y dueña del sistema AAA corporativo, tenga que enterarse. Eso es posible porque el pedido de la VPN no se responde en Fibra Ejemplo: se reenvía al servidor de la contratista, que es quien sabe si Hugo es Hugo.</p><p>Este capítulo cuenta ese reenvío: qué parte del nombre decide adónde va el pedido, qué hace cada servidor que lo pasa, cómo se nota que uno del camino se cayó y cómo se protege el tramo que cruza redes ajenas.</p></div></section>
+<section><h2>La analogía del correo: el apellido después de la arroba</h2><div class="analogia"><b>Imagínalo así</b><p>Piensa en el correo interno de una empresa grande con oficinas en varias ciudades. Una carta dice «Hugo, oficina de Cuadrillas del Valle». La recepción de la sede no conoce a Hugo ni tiene por qué: mira solo lo que va después de la coma, la oficina, y la pone en la valija que va hacia allá. En la oficina de destino sí lo conocen y le entregan la carta. La respuesta vuelve por la misma cadena de valijas, en sentido contrario. Y cada valija va cerrada con un candado distinto, que solo tienen las dos oficinas que la intercambian.</p></div><div class="prose"><p>En RADIUS, la carta es el <b>Access-Request</b> (pedido de acceso), la recepción es un <b>proxy RADIUS</b> (<i>RADIUS proxy</i>), un servidor que no decide sino que reenvía, y la oficina de destino es el <b>servidor de casa</b> (<i>home server</i>), el que guarda la cuenta. Lo que va después de la arroba se llama <b>realm</b> (dominio de autenticación). Y el candado de cada valija es el <b>secreto compartido</b> (<i>shared secret</i>) de cada tramo, que el capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a> abrió por dentro.</p><p>En una conversación AAA sin proxies hay tres actores: el usuario, el <b>NAS</b> (<i>Network Access Server</i>, servidor de acceso a la red), que es el equipo que controla la puerta (aquí, el concentrador <code>VPN-1</code>), y el servidor. Con proxies aparecen eslabones en el medio, y cada uno es cliente del siguiente y servidor del anterior.</p></div></section>
+<section><h2>El NAI: <code>usuario@dominio</code></h2><div class="prose"><p>El nombre que escribe Hugo tiene una forma con nombre propio: <b>NAI</b> (<i>Network Access Identifier</i>, identificador de acceso a la red). La norma vigente es la <b><a href="https://www.rfc-editor.org/rfc/rfc7542" target="_blank" rel="noopener">RFC 7542</a></b>, de 2015, y su regla central es corta: un NAI es una parte de usuario, una arroba y un realm, como <code>hugo@cuadrillasdelvalle.example</code>. El realm tiene la forma de un nombre de dominio de Internet, y conviene que lo sea de verdad: así cada organización usa el suyo y no hay dos iguales en el mundo.</p><p>Algunas reglas de la RFC que se notan en la operación:</p><ul><li><b>Los proxies miran solo el realm.</b> La parte del usuario es asunto del servidor de casa; en el camino puede ir vacía o anónima, como <code>@cuadrillasdelvalle.example</code> o <code>anonymous@cuadrillasdelvalle.example</code>, y el pedido llega igual. El capítulo <a href="08-eap.html">EAP</a> usa esa idea para esconder el nombre real.</li><li><b>El nombre no se cambia en el camino.</b> Los nodos intermedios buscan el realm en su tabla tal como llega y reenvían el identificador sin modificarlo. Es el servidor de casa el que, si quiere, le quita el realm para buscar a <code>hugo</code> en su directorio.</li><li><b>Mayúsculas y minúsculas.</b> Con realms solo en ASCII, la mayoría de los servidores compara sin distinguir mayúsculas, y la RFC lo admite porque funciona en la práctica. Con letras fuera del ASCII, la comparación puede fallar.</li><li><b>Hasta 253 bytes.</b> Es el máximo que cabe en un atributo <code>User-Name</code> de RADIUS.</li><li><b>Nada de rutas escritas en el nombre.</b> Antes se usaban nombres «decorados» como <code>cuadrillas!hugo@socio.example</code>, que dictaban por qué servidores pasar. La <a href="https://www.rfc-editor.org/rfc/rfc7542" target="_blank" rel="noopener">RFC 7542</a> los desaconseja: una ruta escrita a mano en el nombre se rompe en cuanto un servidor cambia.</li></ul><h3>La tabla de realms</h3><p>Cada servidor que reenvía tiene una <b>tabla de realms</b>: a la izquierda el realm, a la derecha qué hacer con él. En <code>aaa-1</code> y <code>aaa-2</code>, los servidores AAA de la sede (<code>10.10.40.11</code> y <code>10.10.40.12</code>), la tabla de Fibra Ejemplo se ve así:</p><div class="tbl"><table><thead><tr><th>Realm</th><th>Qué hace <code>aaa-1</code></th><th>Quién responde</th></tr></thead><tbody><tr><td><code>fibraejemplo.example</code></td><td>Lo atiende él mismo</td><td><code>aaa-1</code>, contra el directorio que administra Graciela</td></tr><tr><td><i>(sin realm)</i>, como <code>graciela</code></td><td>Lo atiende él mismo, como si fuera <code>fibraejemplo.example</code></td><td><code>aaa-1</code></td></tr><tr><td><code>cuadrillasdelvalle.example</code></td><td>Lo reenvía a <code>proxy-1</code> o <code>proxy-2</code>, que lo llevan a la contratista</td><td>El servidor de Cuadrillas del Valle</td></tr><tr><td><code>movilsocio.example</code></td><td>Lo reenvía a los proxies, que lo llevan al operador de la red móvil</td><td>El operador móvil con el que Fibra Ejemplo tiene el acuerdo</td></tr><tr><td>cualquier otro (<code>DEFAULT</code>)</td><td>Lo rechaza en el acto</td><td><code>aaa-1</code>, con un Access-Reject</td></tr></tbody></table></div><p>Las dos últimas filas son decisiones de política. La fila sin realm existe porque los empleados escriben solo su nombre corto. La fila <code>DEFAULT</code> dice qué pasa con un realm que nadie conoce: en la sede se rechaza enseguida, para no mandar a Internet pedidos con nombres mal escritos. En los puntos de Wi-Fi públicos de las plazas, la misma fila apunta a una <b>federación</b> (<i>federation</i>), una red de proxies entre organizaciones que se aceptan mutuamente, como eduroam u OpenRoaming; cómo funcionan es el tema de <a href="11-federaciones.html">Federaciones</a>.</p></div><figure class="fig fig-arquitectura" id="07-diagrama-1"><div class="lienzo"><svg viewBox="0 0 980 470" style="min-width:780px" role="img" aria-label="Rutas de RADIUS de Fibra Ejemplo en tres franjas. En la sede, VPN-1, VPN-2, los switches SW-SEDE-1 a 8 y los puntos de acceso AP-SEDE-01 a 24 preguntan por UDP a aaa-1 y aaa-2 dentro de la red de gestión 10.10.0.0/16. aaa-1 y aaa-2 atienden fibraejemplo.example contra el directorio y reenvían los realms ajenos a proxy-1 y proxy-2 en el borde. Desde el borde, tres caminos por Internet, todos por RadSec en el puerto TCP 2083: a Cuadrillas del Valle, al operador móvil socio y a la federación del Wi-Fi público.">
+  <rect x="10" y="40" width="430" height="400" rx="12" class="d-sis"/>
+  <rect x="450" y="40" width="190" height="400" rx="12" class="d-oper"/>
+  <rect x="650" y="40" width="320" height="400" rx="12" class="d-inet"/>
+  <text x="24" y="28" class="t t-xs t-b k-sis">SEDE · RED DE GESTIÓN 10.10.0.0/16</text>
+  <text x="464" y="28" class="t t-xs t-b k-oper">BORDE DE FIBRA EJEMPLO</text>
+  <text x="664" y="28" class="t t-xs t-b k-inet">INTERNET · OTRAS ORGANIZACIONES</text>
+
+  
+  <rect x="30" y="70" width="150" height="54" rx="9" class="caja"/>
+  <text x="105" y="93" text-anchor="middle" class="t t-b">VPN-1 · VPN-2</text>
+  <text x="105" y="111" text-anchor="middle" class="t t-s t-m">concentradores VPN</text>
+  <rect x="30" y="150" width="150" height="54" rx="9" class="caja"/>
+  <text x="105" y="173" text-anchor="middle" class="t t-b">SW-SEDE-1 a 8</text>
+  <text x="105" y="191" text-anchor="middle" class="t t-s t-m">switches de acceso</text>
+  <rect x="30" y="230" width="150" height="54" rx="9" class="caja"/>
+  <text x="105" y="253" text-anchor="middle" class="t t-b">AP-SEDE-01 a 24</text>
+  <text x="105" y="271" text-anchor="middle" class="t t-s t-m">puntos de acceso</text>
+  <text x="105" y="312" text-anchor="middle" class="t t-s t-m">los que preguntan (NAS)</text>
+
+  
+  <rect x="250" y="120" width="160" height="110" rx="10" class="c-apl"/>
+  <text x="330" y="146" text-anchor="middle" class="t t-b">aaa-1 · aaa-2</text>
+  <text x="330" y="164" text-anchor="middle" class="t t-s t-mono">10.10.40.11 · .12</text>
+  <text x="330" y="186" text-anchor="middle" class="t t-s">atienden</text>
+  <text x="330" y="202" text-anchor="middle" class="t t-s t-mono">fibraejemplo.example</text>
+  <text x="330" y="218" text-anchor="middle" class="t t-s">y reenvían lo ajeno</text>
+  <rect x="250" y="320" width="160" height="56" rx="10" class="caja"/>
+  <text x="330" y="344" text-anchor="middle" class="t t-b">Directorio</text>
+  <text x="330" y="362" text-anchor="middle" class="t t-s t-m">lo administra Graciela</text>
+
+  <line x1="180" y1="97" x2="248" y2="150" class="ln"/>
+  <line x1="180" y1="177" x2="248" y2="177" class="ln"/>
+  <line x1="180" y1="257" x2="248" y2="205" class="ln"/>
+  <text x="214" y="138" text-anchor="middle" class="t t-xs t-m">UDP</text>
+  <line x1="330" y1="230" x2="330" y2="318" class="ln"/>
+
+  
+  <rect x="470" y="140" width="150" height="76" rx="10" class="c-apl"/>
+  <text x="545" y="166" text-anchor="middle" class="t t-b">proxy-1 · proxy-2</text>
+  <text x="545" y="184" text-anchor="middle" class="t t-s t-mono">192.0.2.10 · .11</text>
+  <text x="545" y="202" text-anchor="middle" class="t t-s">UDP adentro, TLS afuera</text>
+  <line x1="410" y1="175" x2="468" y2="178" class="ln"/>
+  <text x="440" y="166" text-anchor="middle" class="t t-xs t-m">UDP</text>
+
+  
+  <rect x="740" y="70" width="210" height="64" rx="10" class="caja"/>
+  <text x="845" y="94" text-anchor="middle" class="t t-b">Cuadrillas del Valle</text>
+  <text x="845" y="112" text-anchor="middle" class="t t-s t-mono">cuadrillasdelvalle.example</text>
+  <text x="845" y="127" text-anchor="middle" class="t t-s t-m">la contratista: Hugo y Ramón</text>
+  <rect x="740" y="180" width="210" height="64" rx="10" class="caja"/>
+  <text x="845" y="204" text-anchor="middle" class="t t-b">Operador móvil socio</text>
+  <text x="845" y="222" text-anchor="middle" class="t t-s t-mono">movilsocio.example</text>
+  <text x="845" y="237" text-anchor="middle" class="t t-s t-m">el acuerdo de telefonía móvil</text>
+  <rect x="740" y="290" width="210" height="64" rx="10" class="caja"/>
+  <text x="845" y="314" text-anchor="middle" class="t t-b">Federación</text>
+  <text x="845" y="332" text-anchor="middle" class="t t-s">del Wi-Fi público</text>
+  <text x="845" y="347" text-anchor="middle" class="t t-s t-m">capítulo 11</text>
+
+  <line x1="620" y1="165" x2="738" y2="102" class="ln s-apl" style="stroke-width:4"/>
+  <line x1="620" y1="182" x2="738" y2="212" class="ln s-apl" style="stroke-width:4"/>
+  <line x1="620" y1="200" x2="738" y2="322" class="ln s-apl" style="stroke-width:4"/>
+  <text x="692" y="160" text-anchor="middle" class="t t-xs t-b k-apl">RadSec</text>
+  <text x="692" y="174" text-anchor="middle" class="t t-xs t-m">TCP 2083</text>
+
+  
+  <line x1="30" y1="404" x2="70" y2="404" class="ln"/>
+  <text x="78" y="408" class="t t-s">UDP con firma exigida, dentro de la red propia</text>
+  <line x1="30" y1="426" x2="70" y2="426" class="ln s-apl" style="stroke-width:4"/>
+  <text x="78" y="430" class="t t-s">RadSec (TLS con certificados), por redes ajenas</text>
+</svg></div><figcaption><b>Las rutas de RADIUS de Fibra Ejemplo.</b> Tres franjas de izquierda a derecha: la sede, el borde de Fibra Ejemplo e Internet. En la sede, los equipos que preguntan (<code>VPN-1</code>, <code>VPN-2</code>, los switches <code>SW-SEDE-1</code> a <code>8</code> y los puntos de acceso) le hablan por UDP a <code>aaa-1</code> y <code>aaa-2</code>, dentro de la red de gestión <code>10.10.0.0/16</code>. Esos dos atienden <code>fibraejemplo.example</code> contra el directorio y mandan lo ajeno a <code>proxy-1</code> y <code>proxy-2</code>, en el borde, con direcciones públicas de documentación. Desde el borde salen tres caminos por Internet, todos por RadSec: a Cuadrillas del Valle, al operador móvil socio y a la federación del Wi-Fi público. Las líneas finas son UDP dentro de la red propia; las gruesas, TLS por redes ajenas.</figcaption></figure></section>
+<section><h2>El proxy por dentro</h2><div class="prose"><p>Sigamos el pedido de Hugo por cada eslabón. <code>VPN-1</code> arma un Access-Request con <code>User-Name = hugo@cuadrillasdelvalle.example</code>, la clave ocultada con su secreto <code>lab-secreto-vpn-1</code> (es de laboratorio) y lo manda a <code>aaa-1</code>. Desde ahí, cada servidor que reenvía hace cinco cosas.</p><p><b>1. Busca el realm y elige el siguiente salto.</b> <code>aaa-1</code> ve <code>cuadrillasdelvalle.example</code> en su tabla y elige <code>proxy-1</code>. <code>proxy-1</code> lo busca en la suya y encuentra el servidor de la contratista.</p><p><b>2. Arma un pedido nuevo.</b> El proxy no reenvía los mismos bytes. Arma otro paquete con su propio <b>identificador</b> (<i>Identifier</i>), el número de un byte que empareja pedido y respuesta, y su propio <b>autenticador de pedido</b> (<i>Request Authenticator</i>), los 16 bytes al azar del capítulo <a href="03-el-paquete-radius.html">El paquete RADIUS</a>. Recuerda el par «pedido que me llegó, pedido que mandé» para poder devolver la respuesta.</p><p><b>3. Vuelve a cerrar lo que iba cerrado.</b> El <code>User-Password</code> viaja ocultado con el secreto del tramo. El proxy lo destapa con el secreto que comparte con quien se lo mandó y lo vuelve a tapar con el del tramo siguiente. Lo mismo pasa con <code>Message-Authenticator</code>, la firma del paquete entero, que se recalcula en cada salto. La consecuencia es incómoda: <b>cada proxy del camino ve la clave en claro</b>. Por eso, entre organizaciones, la clave no debería viajar en PAP sino dentro de un túnel de EAP que solo abren el usuario y su servidor de casa (<a href="08-eap.html">EAP</a> y <a href="09-metodos-con-tunel.html">Métodos con túnel</a>).</p><p><b>4. Agrega un <code>Proxy-State</code>.</b> Es el atributo 33 de la <b><a href="https://www.rfc-editor.org/rfc/rfc2865" target="_blank" rel="noopener">RFC 2865</a></b>: un dato opaco que el proxy pone al final del pedido, por ejemplo un número de turno propio. El servidor de casa no lo entiende ni le hace falta: lo copia, sin tocarlo, en su respuesta. Cuando la respuesta vuelve, el proxy reconoce su <code>Proxy-State</code>, lo quita y sabe a qué pedido original corresponde. Si en el camino hay dos proxies, el pedido llega al servidor de casa con dos <code>Proxy-State</code>, uno de cada uno, y cada uno quita el suyo al volver.</p><p><b>5. Reescribe lo que su política diga.</b> Un proxy puede agregar atributos (por ejemplo, el nombre de quien opera la red, que se ve en <a href="11-federaciones.html">Federaciones</a>), quitar los que no deben salir de la casa y, a la vuelta, filtrar los atributos de autorización que llegan de afuera. Esto último importa: Fibra Ejemplo no deja que el servidor de la contratista decida en qué red de la VPN entra Hugo. Sus proxies quitan de la respuesta cualquier <code>Filter-Id</code> o atributo de túnel que venga de afuera, y <code>aaa-1</code> agrega los suyos, los de un técnico externo, como en <a href="04-autorizar-con-atributos.html">Autorizar con atributos</a>.</p><p>La respuesta vuelve <b>por el mismo camino</b>, al revés: del servidor de la contratista a <code>proxy-1</code>, de <code>proxy-1</code> a <code>aaa-1</code> y de <code>aaa-1</code> a <code>VPN-1</code>, cada tramo con su secreto y su autenticador recalculado. Nadie puede saltarse un eslabón: <code>VPN-1</code> solo confía en respuestas firmadas por <code>aaa-1</code>, y <code>aaa-1</code> solo en las de sus proxies.</p></div><figure class="fig fig-flujo" id="07-diagrama-2"><div class="lienzo"><svg viewBox="0 0 980 600" style="min-width:760px" role="img" aria-label="Flujo del pedido de Hugo a través de dos proxies. Uno: VPN-1 manda un Access-Request con identificador 17 a aaa-1. Dos: aaa-1 arma un pedido nuevo con identificador 203, vuelve a ocultar la clave con el secreto del tramo siguiente y agrega Proxy-State a1-5511, y lo manda a proxy-1. Tres: proxy-1 lo reenvía por RadSec al servidor de Cuadrillas del Valle con un segundo Proxy-State p1-0042. Cuatro: el servidor de la contratista contesta Access-Accept copiando los dos Proxy-State. Cinco: proxy-1 quita el suyo y filtra la autorización externa. Seis: aaa-1 quita el suyo, agrega la autorización de técnico externo y contesta a VPN-1 con el identificador 17.">
+  <defs>
+    <marker id="a7f2-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <rect x="30" y="14" width="140" height="52" rx="10" class="caja"/>
+  <text x="100" y="37" text-anchor="middle" class="t t-b">VPN-1</text><text x="100" y="55" text-anchor="middle" class="t t-s t-m">NAS</text>
+  <rect x="230" y="14" width="140" height="52" rx="10" class="c-apl"/>
+  <text x="300" y="37" text-anchor="middle" class="t t-b">aaa-1</text><text x="300" y="55" text-anchor="middle" class="t t-s">proxy interno</text>
+  <rect x="430" y="14" width="140" height="52" rx="10" class="c-apl"/>
+  <text x="500" y="37" text-anchor="middle" class="t t-b">proxy-1</text><text x="500" y="55" text-anchor="middle" class="t t-s">proxy de borde</text>
+  <rect x="630" y="14" width="140" height="52" rx="10" class="caja"/>
+  <text x="700" y="37" text-anchor="middle" class="t t-b">Contratista</text><text x="700" y="55" text-anchor="middle" class="t t-s t-m">servidor de casa</text>
+  <line x1="100" y1="66" x2="100" y2="560" class="vida"/>
+  <line x1="300" y1="66" x2="300" y2="560" class="vida"/>
+  <line x1="500" y1="66" x2="500" y2="560" class="vida"/>
+  <line x1="700" y1="66" x2="700" y2="560" class="vida"/>
+
+  
+  <line x1="100" y1="120" x2="297" y2="120" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f2-fl)"/>
+  <text x="108" y="96" class="t t-s">① <tspan class="t-b">Access-Request</tspan> · id 17</text>
+  <text x="106" y="111" class="t t-mono" style="font-size:10px">hugo@cuadrillasdelvalle.example</text>
+  
+  <line x1="300" y1="190" x2="497" y2="190" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f2-fl)"/>
+  <text x="308" y="150" class="t t-s">② pedido nuevo · id 203</text>
+  <text x="308" y="165" class="t t-s">clave vuelta a ocultar</text>
+  <text x="308" y="181" class="t t-s t-mono">+ Proxy-State a1-5511</text>
+  
+  <line x1="500" y1="260" x2="697" y2="260" class="ln s-apl" style="stroke-width:4" marker-end="url(#a7f2-fl)"/>
+  <text x="508" y="220" class="t t-s">③ por RadSec · id 61</text>
+  <text x="508" y="235" class="t t-s t-mono">+ Proxy-State p1-0042</text>
+  <text x="508" y="251" class="t t-s t-m">(dos Proxy-State)</text>
+  
+  <rect x="640" y="282" width="120" height="40" rx="7" class="caja"/>
+  <text x="700" y="300" text-anchor="middle" class="t t-s">verifica la clave</text>
+  <text x="700" y="315" text-anchor="middle" class="t t-s">de Hugo</text>
+  
+  <line x1="700" y1="370" x2="503" y2="370" class="ln s-apl" style="stroke-width:4" marker-end="url(#a7f2-fl)"/>
+  <text x="508" y="346" class="t t-s">④ <tspan class="t-b">Access-Accept</tspan> · id 61</text>
+  <text x="508" y="361" class="t t-s">copia los dos Proxy-State</text>
+  
+  <line x1="500" y1="440" x2="303" y2="440" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f2-fl)"/>
+  <text x="308" y="400" class="t t-s">⑤ id 203 · quita p1-0042</text>
+  <text x="308" y="415" class="t t-s">filtra la autorización</text>
+  <text x="308" y="431" class="t t-s">que vino de afuera</text>
+  
+  <line x1="300" y1="510" x2="103" y2="510" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f2-fl)"/>
+  <text x="108" y="470" class="t t-s">⑥ <tspan class="t-b">Access-Accept</tspan> · id 17</text>
+  <text x="108" y="485" class="t t-s">quita a1-5511, agrega</text>
+  <text x="108" y="501" class="t t-s">la autorización de técnico</text>
+
+  
+  <g class="t t-xs t-b">
+    <path d="M810 96v100" class="ln s-apl" style="stroke-width:3"/>
+    <text x="822" y="116" class="k-apl">RED DE GESTIÓN</text>
+    <text x="822" y="132" class="t-m">UDP · lab-secreto-vpn-1</text>
+    <text x="822" y="146" class="t-m">y luego el secreto</text>
+    <text x="822" y="160" class="t-m">aaa-1 ↔ proxy-1</text>
+    <path d="M810 210v170" class="ln s-apl" style="stroke-width:6"/>
+    <text x="822" y="250" class="k-apl">INTERNET</text>
+    <text x="822" y="266" class="t-m">RadSec, TCP 2083</text>
+    <text x="822" y="280" class="t-m">certificados en</text>
+    <text x="822" y="294" class="t-m">las dos puntas</text>
+    <path d="M810 394v126" class="ln s-apl" style="stroke-width:3"/>
+    <text x="822" y="440" class="k-apl">VUELTA</text>
+    <text x="822" y="456" class="t-m">por el mismo camino,</text>
+    <text x="822" y="470" class="t-m">firmada en cada tramo</text>
+  </g>
+  <text x="490" y="588" text-anchor="middle" class="t t-s t-m">Cada salto cambia el identificador y la firma; el Proxy-State le dice a cada proxy qué respuesta es de qué pedido.</text>
+</svg></div><figcaption><b>El pedido de Hugo a través de dos proxies.</b> Cuatro participantes: <code>VPN-1</code>, <code>aaa-1</code>, <code>proxy-1</code> y el servidor de Cuadrillas del Valle; el tiempo corre hacia abajo. ① <code>VPN-1</code> manda el Access-Request con identificador 17 y la clave ocultada con su secreto. ② <code>aaa-1</code> busca el realm, arma un pedido nuevo con identificador 203, vuelve a ocultar la clave con el secreto del tramo siguiente y agrega <code>Proxy-State = a1-5511</code>. ③ <code>proxy-1</code> hace lo mismo hacia la contratista, por RadSec, y agrega un segundo <code>Proxy-State = p1-0042</code>. ④ El servidor de la contratista verifica la clave y contesta Access-Accept copiando los dos <code>Proxy-State</code>. ⑤ <code>proxy-1</code> quita el suyo y filtra la autorización externa. ⑥ <code>aaa-1</code> quita el suyo, agrega la autorización de técnico externo y contesta a <code>VPN-1</code> con el identificador 17 original. A la derecha, el tramo y el secreto de cada salto.</figcaption></figure><div class="prose"><p>Pruébalo con usuarios y tablas distintas. Fíjate en el que escribe mal su realm y en el que no escribe ninguno.</p></div><div class="lab" id="07-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Enruta el pedido</h3></div><p class="hint">Elige un usuario o escribe uno, y decide qué filas de la tabla de realms están activas en <code>aaa-1</code>. Mira por qué servidores pasa el pedido, qué <code>Proxy-State</code> se agregan en cada salto y dónde termina el que no tiene dueño.</p><style>
+[id="07-lab-1"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="07-lab-1"] .a7a-n rect{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+[id="07-lab-1"] .a7a-n text{fill:var(--ink);font-size:13px;font-weight:700}
+[id="07-lab-1"] .a7a-n .s{fill:var(--muted);font-size:11px;font-weight:400}
+[id="07-lab-1"] .a7a-n.on rect{fill:var(--c-apl-s);stroke:var(--c-apl);stroke-width:2.5}
+[id="07-lab-1"] .a7a-n.fin rect{fill:var(--good-soft);stroke:var(--good);stroke-width:2.5}
+[id="07-lab-1"] .a7a-n.mal rect{fill:var(--warm-soft);stroke:var(--warm);stroke-width:2.5}
+[id="07-lab-1"] .a7a-n.off text{fill:var(--muted);font-weight:400}
+[id="07-lab-1"] .a7a-e{stroke:var(--line);stroke-width:2;fill:none}
+[id="07-lab-1"] .a7a-e.on{stroke:var(--c-apl);stroke-width:4}
+[id="07-lab-1"] .a7a-e.tls{stroke-dasharray:none}
+[id="07-lab-1"] .a7a-lb{fill:var(--muted);font-size:11px}
+[id="07-lab-1"] .a7a-ps{fill:var(--c-apl);font:600 11px var(--f-mono)}
+[id="07-lab-1"] input[type=text]{font:500 .95rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%;box-sizing:border-box}
+[id="07-lab-1"] .a7a-tabla{display:grid;gap:4px;margin:8px 0}
+[id="07-lab-1"] .a7a-tabla label{display:flex;gap:8px;align-items:center;font-size:.9rem;flex-wrap:wrap}
+[id="07-lab-1"] .a7a-tabla code{font-size:.85rem}
+[id="07-lab-1"] ol.a7a-pasos{margin:6px 0 0 1.2em;padding:0}
+</style>
+<div class="opciones">
+  <label>Usuario de ejemplo
+    <select id="a7a-pre">
+      <option value="graciela@fibraejemplo.example">graciela@fibraejemplo.example (empleada)</option>
+      <option value="graciela">graciela (sin realm)</option>
+      <option value="hugo@cuadrillasdelvalle.example" selected>hugo@cuadrillasdelvalle.example (contratista)</option>
+      <option value="ramon@CuadrillasDelValle.example">ramon@CuadrillasDelValle.example (mayúsculas)</option>
+      <option value="hugo@cuadrillas.example">hugo@cuadrillas.example (realm mal escrito)</option>
+      <option value="anonymous@cuadrillasdelvalle.example">anonymous@cuadrillasdelvalle.example (identidad anónima)</option>
+      <option value="linea4471@movilsocio.example">linea4471@movilsocio.example (socio móvil)</option>
+      <option value="ana@universidad.example">ana@universidad.example (visitante de otra institución)</option>
+    </select></label>
+  <label>O escribe el usuario
+    <input type="text" id="a7a-user" value="hugo@cuadrillasdelvalle.example" spellcheck="false" maxlength="253"></label>
+</div>
+<div class="a7a-tabla" role="group" aria-label="Tabla de realms de aaa-1">
+  <strong>Tabla de realms de aaa-1</strong>
+  <label><input type="checkbox" id="a7a-r-fe" checked> <code>fibraejemplo.example</code> → atender aquí</label>
+  <label><input type="checkbox" id="a7a-r-null" checked> <em>sin realm</em> → atender aquí, como <code>fibraejemplo.example</code></label>
+  <label><input type="checkbox" id="a7a-r-cdv" checked> <code>cuadrillasdelvalle.example</code> → <code>proxy-1</code> → contratista</label>
+  <label><input type="checkbox" id="a7a-r-mov" checked> <code>movilsocio.example</code> → <code>proxy-1</code> → operador móvil</label>
+  <label>cualquier otro (<code>DEFAULT</code>) →
+    <select id="a7a-def"><option value="rej">rechazar aquí (la sede)</option><option value="fed">mandar a la federación (las plazas)</option><option value="none">sin regla</option></select></label>
+  <label><input type="checkbox" id="a7a-may" checked> comparar el realm sin distinguir mayúsculas</label>
+</div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a7a-svg" viewBox="0 0 720 330" role="img" aria-label="Camino del pedido desde VPN-1 por aaa-1 y proxy-1 hasta el servidor que responde"></svg></div>
+<div class="readout texto" id="a7a-out" aria-live="polite"></div></div><div class="prose"><h3>El <code>Proxy-State</code> y Blast-RADIUS</h3><p>El <code>Proxy-State</code> tiene una propiedad que lo volvió famoso en 2024: el servidor lo devuelve tal cual, sin mirarlo. El ataque <b>Blast-RADIUS</b> usó justo eso: el atacante mete en el pedido un <code>Proxy-State</code> con bytes elegidos por él, el servidor los copia en la respuesta y esos bytes le sirven para fabricar una colisión de MD5. El capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a> cuenta el ataque completo. Aquí basta con la consecuencia para los proxies: los servidores corregidos exigen <code>Message-Authenticator</code> y, como FreeRADIUS con su opción <code>limit_proxy_state</code>, desconfían de un pedido que trae <code>Proxy-State</code> sin firma desde un equipo que no es un proxy.</p></div></section>
+<section><h2>Servidores caídos: reintentos, <i>failover</i> y Status-Server</h2><div class="prose"><p>Un proxy depende de servidores que no controla. Si el servidor de la contratista se cae a las 7:00, cuando todos los técnicos abren la VPN, el problema no es solo de la contratista: <code>proxy-1</code> sigue mandándole pedidos, los pedidos no vuelven, <code>VPN-1</code> reintenta, y los técnicos ven una VPN que «piensa» y no entra.</p><p>RADIUS viaja por <b>UDP</b> (<i>User Datagram Protocol</i>, protocolo de datagramas de usuario), que no avisa cuando el otro lado no está. Quien pregunta solo se entera por el silencio: manda, espera unos segundos, reintenta y, después de varios intentos sin respuesta, da al servidor por caído y pasa al siguiente. Eso es el <b>failover</b> (paso al respaldo). El curso <a href="https://aaramirez.github.io/automatizacion-del-bng/13-cuando-vuelve-la-luz.html" target="_blank" rel="noopener">Automatizar el BNG</a> lo cuenta desde el BNG. En un proxy hay dos complicaciones más:</p><ul><li><b>Un silencio no prueba que el servidor esté caído.</b> Puede estar vivo pero esperando a otro servidor más adelante en la cadena, o a un directorio lento. Si el proxy lo marca como caído por cada pedido lento, salta de un servidor a otro sin motivo.</li><li><b>Volver a probar cuesta pedidos reales.</b> Sin otra herramienta, la única forma de saber si un servidor caído volvió es mandarle un pedido de un usuario de verdad y ver si contesta. Si no volvió, ese usuario espera otra vez.</li></ul><h3>Status-Server: «¿estás vivo?»</h3><p>La solución es una pregunta que no es de ningún usuario: el <b>Status-Server</b>, código 12 de RADIUS, cuyas reglas de uso fija la <b><a href="https://www.rfc-editor.org/rfc/rfc5997" target="_blank" rel="noopener">RFC 5997</a></b>. El proxy le manda al servidor un paquete corto que solo pregunta «¿estás vivo?», y el servidor, si lo está, contesta con un Access-Accept en el puerto de autenticación (1812) o con un Accounting-Response en el de contabilidad (1813). Tres reglas de la RFC lo hacen confiable:</p><ul><li><b>Lleva siempre <code>Message-Authenticator</code>.</b> Sin firma, cualquiera podría falsificar la respuesta y hacer creer que un servidor caído está vivo.</li><li><b>No se reenvía.</b> Un proxy que recibe un Status-Server contesta por sí mismo; nunca lo pasa al siguiente. Así cada pregunta mide un solo tramo.</li><li><b>No se repite igual.</b> Un Status-Server sin respuesta no se retransmite: se manda uno nuevo, con otro identificador.</li></ul><p>Con Status-Server, el proxy combina dos señales. Cuando un pedido real no vuelve a tiempo, el servidor pasa a «dudoso» (FreeRADIUS lo llama <i>zombie</i>) y los pedidos nuevos van al otro. Mientras está dudoso, el proxy le manda Status-Server cada pocos segundos; si no contesta varios seguidos, lo marca como caído, y cuando vuelve a contestar, le devuelve su parte de la carga. Ningún usuario se usa como sonda. La norma pide que venga apagado por omisión, así que hay que encenderlo en cada proxy y en cada servidor.</p></div><figure class="fig fig-flujo" id="07-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 600" style="min-width:780px" role="img" aria-label="Flujo de Status-Server entre proxy-1 y los dos servidores de la contratista. Uno: los pedidos de los técnicos se reparten entre el servidor A y el B. Dos: A se cae y un pedido real queda sin respuesta. Tres: proxy-1 marca a A como dudoso y manda los pedidos nuevos a B. Cuatro: proxy-1 le manda Status-Server a A cada pocos segundos, sin respuesta, y lo marca como caído. Cinco: A vuelve y contesta un Status-Server con Access-Accept. Seis: proxy-1 le devuelve su parte de los pedidos. Solo se pierden los pedidos que iban en camino a A cuando cayó.">
+  <defs>
+    <marker id="a7f3-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+    <marker id="a7f3-st" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+  </defs>
+  <rect x="40" y="14" width="160" height="52" rx="10" class="c-apl"/>
+  <text x="120" y="37" text-anchor="middle" class="t t-b">proxy-1</text><text x="120" y="55" text-anchor="middle" class="t t-s">reparte y vigila</text>
+  <rect x="300" y="14" width="160" height="52" rx="10" class="caja"/>
+  <text x="380" y="37" text-anchor="middle" class="t t-b">Servidor A</text><text x="380" y="55" text-anchor="middle" class="t t-s t-mono">203.0.113.20</text>
+  <rect x="560" y="14" width="160" height="52" rx="10" class="caja"/>
+  <text x="640" y="37" text-anchor="middle" class="t t-b">Servidor B</text><text x="640" y="55" text-anchor="middle" class="t t-s t-mono">203.0.113.21</text>
+  <line x1="120" y1="66" x2="120" y2="560" class="vida"/>
+  <line x1="380" y1="66" x2="380" y2="200" class="vida"/>
+  <line x1="380" y1="200" x2="380" y2="420" class="ln s-warm ln-d" style="stroke-width:2"/>
+  <line x1="380" y1="420" x2="380" y2="560" class="vida"/>
+  <line x1="640" y1="66" x2="640" y2="560" class="vida"/>
+
+  
+  <line x1="120" y1="104" x2="377" y2="104" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a7f3-fl)"/>
+  <line x1="120" y1="124" x2="637" y2="124" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a7f3-fl)"/>
+  <text x="130" y="96" class="t t-s">① pedidos de técnicos, mitad a A y mitad a B</text>
+  
+  <text x="392" y="196" class="t t-s t-b k-warm">A se cae</text>
+  <line x1="120" y1="186" x2="368" y2="186" class="ln s-apl" style="stroke-width:2.2"/>
+  <text x="372" y="191" class="t t-b k-warm">✕</text>
+  <text x="130" y="178" class="t t-s">② un pedido real no vuelve a tiempo</text>
+  
+  <line x1="120" y1="246" x2="637" y2="246" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a7f3-fl)"/>
+  <text x="130" y="230" class="t t-s">③ A queda «dudoso»: los pedidos nuevos van todos a B</text>
+  
+  <line x1="120" y1="296" x2="368" y2="296" class="ln s-tra ln-d" style="stroke-width:2"/>
+  <text x="372" y="301" class="t t-b k-warm">✕</text>
+  <line x1="120" y1="326" x2="368" y2="326" class="ln s-tra ln-d" style="stroke-width:2"/>
+  <text x="372" y="331" class="t t-b k-warm">✕</text>
+  <line x1="120" y1="356" x2="368" y2="356" class="ln s-tra ln-d" style="stroke-width:2"/>
+  <text x="372" y="361" class="t t-b k-warm">✕</text>
+  <text x="130" y="288" class="t t-s k-tra">④ Status-Server cada pocos segundos</text>
+  <text x="400" y="330" class="t t-s">sin respuesta varias veces:</text>
+  <text x="400" y="346" class="t t-s t-b">A marcado como caído</text>
+  <line x1="120" y1="380" x2="637" y2="380" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a7f3-fl)"/>
+  <text x="400" y="374" class="t t-s t-m">los técnicos siguen entrando por B</text>
+  
+  <text x="392" y="416" class="t t-s t-b">A vuelve</text>
+  <line x1="120" y1="440" x2="377" y2="440" class="ln s-tra ln-d" style="stroke-width:2" marker-end="url(#a7f3-st)"/>
+  <line x1="380" y1="462" x2="123" y2="462" class="ln s-tra" style="stroke-width:2" marker-end="url(#a7f3-st)"/>
+  <text x="130" y="432" class="t t-s k-tra">⑤ Status-Server</text>
+  <text x="130" y="478" class="t t-s k-tra">Access-Accept: «estoy vivo»</text>
+  
+  <line x1="120" y1="520" x2="377" y2="520" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a7f3-fl)"/>
+  <line x1="120" y1="540" x2="637" y2="540" class="ln s-apl" style="stroke-width:2.2" marker-end="url(#a7f3-fl)"/>
+  <text x="130" y="512" class="t t-s">⑥ A recupera su parte de la carga</text>
+
+  <g class="t t-xs t-b">
+    <path d="M770 90v44" class="ln s-apl" style="stroke-width:3"/><text x="782" y="106" class="k-apl">NORMAL</text><text x="782" y="120" class="t-m">0 pedidos perdidos</text>
+    <path d="M770 170v26" class="ln s-warm" style="stroke-width:3"/><text x="782" y="180" class="k-warm">CAÍDA</text><text x="782" y="194" class="t-m">se pierden los que iban a A</text>
+    <path d="M770 220v170" class="ln s-tra" style="stroke-width:3"/><text x="782" y="290" class="k-tra">VIGILANCIA</text><text x="782" y="304" class="t-m">0 pedidos de usuarios</text><text x="782" y="318" class="t-m">usados como sonda</text>
+    <path d="M770 420v130" class="ln s-apl" style="stroke-width:3"/><text x="782" y="476" class="k-apl">REGRESO</text><text x="782" y="490" class="t-m">lo detecta la sonda,</text><text x="782" y="504" class="t-m">no un usuario</text>
+  </g>
+  <text x="480" y="588" text-anchor="middle" class="t t-s t-m">Línea continua: pedidos de usuarios. Línea punteada: Status-Server, que no se reenvía y lleva siempre Message-Authenticator.</text>
+</svg></div><figcaption><b>Status-Server entre <code>proxy-1</code> y los dos servidores de la contratista.</b> Tres participantes: <code>proxy-1</code>, el servidor A y el servidor B de Cuadrillas del Valle; el tiempo corre hacia abajo. ① Los pedidos de los técnicos se reparten entre A y B. ② A se cae: un pedido real queda sin respuesta. ③ <code>proxy-1</code> marca a A como dudoso y manda los pedidos nuevos a B. ④ Le manda Status-Server a A cada pocos segundos, sin respuesta, y lo marca como caído. ⑤ A vuelve y contesta un Status-Server con Access-Accept. ⑥ <code>proxy-1</code> le devuelve su parte de los pedidos. A la derecha, cuántos pedidos de usuarios se pierden en cada fase: solo los que estaban en camino a A cuando cayó.</figcaption></figure><div class="prose"><p>Compáralo con y sin Status-Server. Fíjate en lo que pasa sin él cuando el servidor caído tarda en volver.</p></div><div class="lab" id="07-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Se cae un servidor</h3></div><p class="hint">El servidor A de la contratista se cae a los 10 segundos. Elige la carga, enciende o apaga Status-Server, mueve cada cuánto se manda y cuánto espera el proxy una respuesta, y decide cuándo vuelve A. Mira en la línea de tiempo cuántos pedidos de técnicos quedan sin respuesta y cuándo vuelve A a recibir carga.</p><style>
+[id="07-lab-2"] svg{min-width:520px;width:100%;height:auto;display:block;background:var(--card);border-radius:8px;font-family:var(--f-display)}
+[id="07-lab-2"] .a7b-ok{fill:var(--c-apl)}
+[id="07-lab-2"] .a7b-lost{fill:var(--warm)}
+[id="07-lab-2"] .a7b-idle{fill:var(--paper);stroke:var(--line);stroke-width:.5}
+[id="07-lab-2"] .a7b-down{fill:var(--warm-soft)}
+[id="07-lab-2"] .a7b-probe{fill:var(--c-tra)}
+[id="07-lab-2"] .a7b-probe.x{fill:none;stroke:var(--warm);stroke-width:1.6}
+[id="07-lab-2"] .a7b-t{fill:var(--ink);font-size:13px;font-weight:700}
+[id="07-lab-2"] .a7b-s{fill:var(--muted);font-size:11px}
+[id="07-lab-2"] .a7b-ax{stroke:var(--line);stroke-width:1}
+[id="07-lab-2"] .a7b-key{display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem;margin:6px 0}
+[id="07-lab-2"] .a7b-key i{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-2px;margin-right:4px}
+</style>
+<div class="btns" role="group" aria-label="Status-Server">
+  <button type="button" id="a7b-sin" aria-pressed="true">Sin Status-Server</button>
+  <button type="button" id="a7b-con" aria-pressed="false">Con Status-Server</button>
+</div>
+<div class="ctls">
+  <label class="ctl">Carga <output id="a7b-lv">4 pedidos/s</output><input type="range" id="a7b-l" min="1" max="20" step="1" value="4" aria-label="Pedidos por segundo que recibe proxy-1"></label>
+  <label class="ctl">El proxy espera una respuesta <output id="a7b-wv">10 s</output><input type="range" id="a7b-w" min="4" max="30" step="1" value="10" aria-label="Segundos que el proxy espera antes de dar por perdido un pedido"></label>
+  <label class="ctl">Status-Server cada <output id="a7b-iv">6 s</output><input type="range" id="a7b-i" min="2" max="30" step="1" value="6" aria-label="Segundos entre Status-Server"></label>
+  <label class="ctl">A vuelve a los <output id="a7b-rv">70 s</output><input type="range" id="a7b-r" min="20" max="115" step="1" value="70" aria-label="Segundo en que el servidor A vuelve a funcionar"></label>
+</div>
+<div class="a7b-key"><span><i style="background:var(--c-apl)"></i>pedidos respondidos</span><span><i style="background:var(--warm)"></i>pedidos sin respuesta</span><span><i style="background:var(--warm-soft)"></i>A apagado</span><span><i style="background:var(--c-tra);border-radius:50%"></i>Status-Server</span></div>
+<div class="lab-desliza" style="overflow-x:auto"><svg id="a7b-svg" viewBox="0 0 720 210" role="img" aria-label="Línea de tiempo de 120 segundos con los pedidos que reciben los servidores A y B"></svg></div>
+<div class="readout texto" id="a7b-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Un proxy por realm en tu computadora</h3></div><p>Vas a levantar en tu propia computadora el proxy por realm del proyecto del curso (<code>proxy-1</code>), los dos servidores de la casa (<code>aaa-1</code> y <code>aaa-2</code>) y el servidor de otra organización con la que hay un acuerdo directo, que en el proyecto es <code>universidad.example</code> y ocupa el lugar que en este capítulo tiene la contratista. Después vas a mandar pedidos con el cliente de línea de comandos. Todo escucha en <code>127.0.0.1</code> y las claves son de laboratorio. Necesitas el proyecto <code>aaa-ejemplo</code> descargado de <a href="https://aaramirez.github.io/radius-y-aaa/aaa-ejemplo.zip" target="_blank" rel="noopener">su página</a> e instalado con su entorno virtual, como dice su <code>README.md</code>. Abre una terminal para cada servidor y otra para el cliente, todas en la carpeta del proyecto y con el entorno activado.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m radius.servidor</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.servidor --nombre aaa-2 --puerto 1822 --puerto-acct 1823</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.servidor --datos radius/datos/universidad.toml --nombre radius-universidad --puerto 1832 --puerto-acct 1833</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.proxy</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la terminal del cliente:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python -m radius.radclient auth estudiante-01@universidad.example estudiante-lab-2026 --servidor 127.0.0.1:1912</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth estudiante-01@UNIVERSIDAD.example estudiante-lab-2026 --servidor 127.0.0.1:1912</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth hugo@desconocido.example clave-de-laboratorio --servidor 127.0.0.1:1912</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient auth graciela@fibraejemplo.example graciela-lab-2026 --servidor 127.0.0.1:1912</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m radius.radclient status --servidor 127.0.0.1:1912</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Abre <code>radius/datos/realms.toml</code> y busca la tabla de realms: qué servidores atienden <code>fibraejemplo.example</code>, adónde se reenvía <code>universidad.example</code> y qué pasa con un realm que no está.</span></li><li><span>Manda los dos primeros pedidos y mira, en la terminal del proxy, a qué servidor fue cada uno. El segundo lleva el realm en mayúsculas.</span></li><li><span>Manda el tercero, con un realm sin dueño, y el cuarto, de la casa.</span></li><li><span>Detén <code>aaa-1</code> con Ctrl+C, espera unos segundos mirando la terminal del proxy y manda otra vez el pedido de Graciela. Termina con el Status-Server al proxy.</span></li></ol><p><b>Qué observar:</b> el proxy no decide: reenvía según el realm y devuelve la respuesta al cliente. El realm en mayúsculas llega igual a <code>radius-universidad</code>, porque el proxy compara sin distinguirlas; el que no está en la tabla se rechaza en el propio proxy, sin salir. Como el proxy manda Status-Server cada dos segundos a cada servidor, en su terminal verás aparecer «aaa-1 MARCADO CAÍDO» poco después de detenerlo, y el siguiente pedido de Graciela va directo a <code>aaa-2</code>, sin perder ninguno. El Status-Server del final lo contesta el propio proxy: dice que <code>proxy-1</code> está vivo, no los servidores de detrás.</p></div></section>
+<section><h2>RadSec: RADIUS dentro de TLS</h2><div class="prose"><p>Hasta aquí, cada tramo es RADIUS sobre UDP con un secreto compartido. Dentro de la red de gestión de Fibra Ejemplo eso es aceptable, con la firma exigida y secretos fuertes, como acordaron Noelia y Ramiro para los BNG en <a href="https://aaramirez.github.io/automatizacion-del-bng/14-seguridad.html" target="_blank" rel="noopener">Automatizar el BNG</a>. Pero el tramo entre <code>proxy-1</code> y la contratista cruza Internet, y por Internet RADIUS sobre UDP tiene tres problemas que el capítulo <a href="05-el-secreto-compartido.html">El secreto compartido</a> ya mostró: los atributos viajan a la vista (el nombre, la dirección física del equipo, desde dónde se conecta), la protección depende de MD5 y de un secreto que se puede adivinar, y nada impide que alguien en el camino lea o intente cambiar los paquetes.</p><p><b>RadSec</b> es el nombre corto de RADIUS dentro de <b>TLS</b> (<i>Transport Layer Security</i>, seguridad de la capa de transporte), el mismo cifrado de las páginas web con candado. Tiene dos variantes, las dos con la misma idea:</p><ul><li><b>RADIUS sobre TLS</b> (<b><a href="https://www.rfc-editor.org/rfc/rfc6614" target="_blank" rel="noopener">RFC 6614</a></b>, de 2012): RADIUS viaja en una conexión <b>TCP</b> (<i>Transmission Control Protocol</i>, protocolo de control de transmisión) cifrada con TLS, en el puerto <b>TCP 2083</b>.</li><li><b>RADIUS sobre DTLS</b> (<b><a href="https://www.rfc-editor.org/rfc/rfc7360" target="_blank" rel="noopener">RFC 7360</a></b>, de 2014): <b>DTLS</b> (<i>Datagram Transport Layer Security</i>, TLS para datagramas) es la versión de TLS que funciona sobre UDP. Usa el puerto <b>UDP 2083</b> y conserva la forma de trabajo de RADIUS de siempre, con paquetes sueltos y reintentos; conviene a equipos que ya saben UDP y no quieren mantener conexiones.</li></ul><p>Lo que cambia con RadSec:</p><ul><li><b>Todo va cifrado.</b> Un espía en el camino ve dos direcciones, un puerto y paquetes cifrados de cierto tamaño. No ve nombres, ni direcciones físicas, ni contadores de contabilidad.</li><li><b>Certificados en lugar de secretos.</b> Cada punta presenta un <b>certificado</b> (<i>certificate</i>), una identidad firmada por una autoridad en la que la otra confía, y comprueba el de la otra: es TLS <b>mutuo</b> (<i>mutual TLS</i>). El secreto compartido de RADIUS no desaparece del paquete, porque el formato es el mismo, pero queda fijo en la palabra <code>radsec</code> y deja de proteger nada: la protección la da TLS. Cómo funcionan los certificados y la <b>PKI</b> (<i>Public Key Infrastructure</i>, infraestructura de clave pública) por dentro está en el curso de <a href="https://aaramirez.github.io/criptografia/temario.html" target="_blank" rel="noopener">Criptografía</a>.</li><li><b>Una conexión, muchos pedidos.</b> Por la conexión TCP de RadSec viajan los pedidos de todos los técnicos, uno detrás de otro. TCP ya se encarga de reenviar lo que se pierde, así que el proxy no repite pedidos dentro de la misma conexión; para saber si la conexión sigue viva sin esperar a un usuario, se usa otra vez Status-Server.</li></ul><p>Para equipos que no pueden cargar certificados, la <b><a href="https://www.rfc-editor.org/rfc/rfc9813" target="_blank" rel="noopener">RFC 9813</a></b>, de 2025, describe cómo usar TLS con <b>claves precompartidas</b> (<i>pre-shared keys</i>, PSK): una clave larga por equipo, configurada en las dos puntas, en lugar de certificados.</p></div><figure class="fig fig-flujo" id="07-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:780px" role="img" aria-label="Flujo de RadSec entre proxy-1 y el servidor de Cuadrillas del Valle. Apertura: conexión TCP al puerto 2083. Saludo TLS: las dos puntas presentan y verifican sus certificados; si uno no corresponde, la conexión se corta y no viaja ningún RADIUS. Después, por la misma conexión cifrada, varios Access-Request con sus respuestas, cada uno con su identificador, y un Status-Server de vez en cuando para comprobar que la conexión sigue viva. A la derecha, lo que ve un espía en cada fase: el saludo, las direcciones y el tamaño de los paquetes, nada del contenido.">
+  <defs>
+    <marker id="a7f4-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-tra)"/></marker>
+    <marker id="a7f4-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <rect x="40" y="14" width="180" height="52" rx="10" class="c-apl"/>
+  <text x="130" y="37" text-anchor="middle" class="t t-b">proxy-1</text><text x="130" y="55" text-anchor="middle" class="t t-s t-mono">192.0.2.10</text>
+  <rect x="440" y="14" width="200" height="52" rx="10" class="caja"/>
+  <text x="540" y="37" text-anchor="middle" class="t t-b">Servidor de la contratista</text><text x="540" y="55" text-anchor="middle" class="t t-s t-mono">203.0.113.20 · TCP 2083</text>
+  <line x1="130" y1="66" x2="130" y2="520" class="vida"/>
+  <line x1="540" y1="66" x2="540" y2="520" class="vida"/>
+  <rect x="270" y="210" width="220" height="306" rx="8" class="c-tra" style="opacity:.25"/>
+  <text x="380" y="508" text-anchor="middle" class="t t-xs t-b k-tra">TÚNEL TLS</text>
+
+  
+  <line x1="130" y1="100" x2="537" y2="100" class="ln s-tra ln-d" style="stroke-width:2" marker-end="url(#a7f4-tra)"/>
+  <text x="140" y="92" class="t t-s k-tra">① conexión TCP al puerto 2083</text>
+  
+  <line x1="130" y1="140" x2="537" y2="140" class="ln s-tra" style="stroke-width:2" marker-end="url(#a7f4-tra)"/>
+  <text x="140" y="132" class="t t-s k-tra">② saludo TLS · certificado de proxy-1</text>
+  <line x1="540" y1="176" x2="133" y2="176" class="ln s-tra" style="stroke-width:2" marker-end="url(#a7f4-tra)"/>
+  <text x="160" y="168" class="t t-s k-tra">③ certificado de la contratista · verificación mutua</text>
+  <text x="140" y="198" class="t t-s t-m">si un certificado no corresponde, la conexión se corta aquí</text>
+  
+  <line x1="130" y1="240" x2="537" y2="240" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f4-apl)"/>
+  <text x="140" y="232" class="t t-s">④ Access-Request · id 61 · Hugo</text>
+  <line x1="130" y1="276" x2="537" y2="276" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f4-apl)"/>
+  <text x="140" y="268" class="t t-s">⑤ Access-Request · id 62 · Ramón</text>
+  <line x1="540" y1="312" x2="133" y2="312" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f4-apl)"/>
+  <text x="330" y="304" class="t t-s">⑥ Access-Accept · id 61</text>
+  <line x1="540" y1="348" x2="133" y2="348" class="ln s-apl" style="stroke-width:2.4" marker-end="url(#a7f4-apl)"/>
+  <text x="330" y="340" class="t t-s">⑦ Access-Accept · id 62</text>
+  
+  <line x1="130" y1="410" x2="537" y2="410" class="ln s-tra ln-d" style="stroke-width:2" marker-end="url(#a7f4-tra)"/>
+  <text x="140" y="402" class="t t-s k-tra">⑧ Status-Server, si hay silencio</text>
+  <line x1="540" y1="446" x2="133" y2="446" class="ln s-tra" style="stroke-width:2" marker-end="url(#a7f4-tra)"/>
+  <text x="330" y="438" class="t t-s k-tra">⑨ Access-Accept · «vivo»</text>
+  <text x="140" y="478" class="t t-s t-m">sin reintentos dentro de la conexión: TCP ya reenvía lo que se pierde</text>
+
+  <g class="t t-xs t-b">
+    <text x="690" y="88" class="t-m">QUÉ VE UN ESPÍA</text>
+    <path d="M680 96v108" class="ln s-tra" style="stroke-width:3"/>
+    <text x="692" y="116" class="k-tra">APERTURA</text><text x="692" y="130" class="t-m">direcciones y puerto 2083,</text><text x="692" y="144" class="t-m">el saludo TLS</text><text x="692" y="158" class="t-m">(con TLS 1.3, los certificados</text><text x="692" y="172" class="t-m">ya van cifrados)</text>
+    <path d="M680 226v136" class="ln s-apl" style="stroke-width:3"/>
+    <text x="692" y="270" class="k-apl">PEDIDOS</text><text x="692" y="284" class="t-m">registros cifrados de</text><text x="692" y="298" class="t-m">cierto tamaño y a cierta hora;</text><text x="692" y="312" class="t-m">ni nombres, ni direcciones</text><text x="692" y="326" class="t-m">físicas, ni claves</text>
+    <path d="M680 396v64" class="ln s-tra" style="stroke-width:3"/>
+    <text x="692" y="420" class="k-tra">VIGILANCIA</text><text x="692" y="434" class="t-m">otro registro cifrado,</text><text x="692" y="448" class="t-m">indistinguible de un pedido</text>
+  </g>
+  <text x="480" y="548" text-anchor="middle" class="t t-s t-m">Una conexión, muchos pedidos. El secreto de RADIUS queda fijo en «radsec»: la identidad de cada punta la dan los certificados.</text>
+</svg></div><figcaption><b>El tramo <code>proxy-1</code> – contratista, por RadSec.</b> Dos participantes: <code>proxy-1</code> y el servidor de Cuadrillas del Valle; el tiempo corre hacia abajo. En la apertura, la conexión TCP al puerto 2083 y el saludo TLS, donde las dos puntas se presentan y verifican sus certificados. Si un certificado no corresponde, la conexión se corta ahí y no viaja ningún RADIUS. Después, por la misma conexión cifrada, van varios Access-Request y sus respuestas, cada uno con su identificador, y un Status-Server de vez en cuando para comprobar que la conexión sigue viva. A la derecha, qué ve un espía en cada fase: el saludo, el tamaño de los paquetes y nada más.</figcaption></figure><div class="prose"><h3>Cuándo vale la pena</h3><p>RadSec cuesta: certificados que emitir, renovar y revocar, equipos que no siempre lo soportan y conexiones TCP que se comportan distinto en una tormenta de pedidos. La regla de Fibra Ejemplo es la misma que ya aplica a los BNG en <a href="https://aaramirez.github.io/automatizacion-del-bng/14-seguridad.html" target="_blank" rel="noopener">Automatizar el BNG</a>: <b>dentro de la red de gestión propia, UDP con firma exigida y secretos fuertes; en cuanto RADIUS sale a una red ajena, RadSec.</b> Por eso en la figura del principio solo los tramos que salen de los proxies de borde van por TLS.</p><p>El IETF va más lejos. El borrador <code>draft-ietf-radext-radiusdtls-bis</code>, que reúne RadSec sobre TLS y sobre DTLS en una sola norma, fue aprobado como estándar y espera su publicación como RFC; las <a href="https://www.rfc-editor.org/rfc/rfc6614" target="_blank" rel="noopener">RFC 6614</a> y <a href="https://www.rfc-editor.org/rfc/rfc7360" target="_blank" rel="noopener">7360</a> eran experimentales. Y el borrador <code>draft-ietf-radext-deprecating-radius</code>, todavía en discusión en el grupo de trabajo a fines de 2026, propone que RADIUS sobre UDP y TCP sin cifrar no se use fuera de redes seguras. Mientras sigan siendo borradores, son el rumbo, no la norma; revisa su estado en el sitio del IETF antes de citarlos.</p></div><div class="lab" id="07-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>UDP o TLS</h3></div><p class="hint">Elige cómo viaja el pedido de Hugo entre <code>proxy-1</code> y la contratista: RADIUS sobre UDP con un secreto débil, con un secreto fuerte, RadSec o RADIUS/1.1. Mira el mismo paquete como lo manda el proxy y como lo ve un espía en una red pública, y prueba qué pasa si el espía cambia un byte.</p><style>
+[id="07-lab-3"] .a7c-chk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;font-size:.92rem}
+[id="07-lab-3"] .a7c-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+@media (max-width:640px){[id="07-lab-3"] .a7c-cols{grid-template-columns:1fr}}
+[id="07-lab-3"] .a7c-col{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+[id="07-lab-3"] .a7c-col h4{margin:0 0 6px;font-size:.92rem}
+[id="07-lab-3"] .a7c-f{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr);gap:6px;font-size:.8rem;padding:3px 0;border-top:1px dashed var(--line)}
+[id="07-lab-3"] .a7c-f b{font-weight:600;overflow-wrap:anywhere}
+[id="07-lab-3"] .a7c-f code{font-family:var(--f-mono);overflow-wrap:anywhere;font-size:.78rem}
+[id="07-lab-3"] .a7c-ve{color:var(--warm);font-weight:600}
+[id="07-lab-3"] .a7c-oc{color:var(--muted)}
+[id="07-lab-3"] .a7c-mod{background:var(--warm-soft);border-radius:4px}
+[id="07-lab-3"] .a7c-meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:4px}
+[id="07-lab-3"] .a7c-meter span{display:block;height:100%;background:var(--warm)}
+</style>
+<div class="btns" role="group" aria-label="Cómo viaja el pedido">
+  <button type="button" data-m="debil" aria-pressed="true">UDP, secreto débil</button>
+  <button type="button" data-m="fuerte" aria-pressed="false">UDP, secreto fuerte</button>
+  <button type="button" data-m="tls" aria-pressed="false">RadSec (TLS)</button>
+  <button type="button" data-m="v11" aria-pressed="false">RADIUS/1.1</button>
+</div>
+<label class="a7c-chk"><input type="checkbox" id="a7c-ma" checked> El servidor exige <code>Message-Authenticator</code> (solo cuenta en UDP)</label>
+<div class="btns"><button type="button" id="a7c-cambia" class="primary">El espía cambia un byte</button><button type="button" id="a7c-reset">Volver a mirar</button></div>
+<div class="a7c-cols">
+  <div class="a7c-col"><h4>Lo que manda proxy-1</h4><div id="a7c-env"></div></div>
+  <div class="a7c-col"><h4>Lo que ve el espía en la red pública</h4><div id="a7c-esp"></div><div class="a7c-meter" aria-hidden="true"><span id="a7c-bar"></span></div></div>
+</div>
+<div class="readout texto" id="a7c-out" aria-live="polite"></div></div></section>
+<section><h2>Encontrar el servidor de otro dominio por DNS</h2><div class="prose"><p>Con una contratista y un socio móvil, la tabla de realms se escribe a mano. Con cientos de organizaciones, como en una federación, ya no se puede: cada una cambia de servidores cuando quiere. La <b><a href="https://www.rfc-editor.org/rfc/rfc7585" target="_blank" rel="noopener">RFC 7585</a></b>, de 2015, propone que cada organización publique en el <b>DNS</b> (<i>Domain Name System</i>, sistema de nombres de dominio) dónde están sus servidores RadSec, igual que publica dónde está su correo.</p><p>La búsqueda tiene tres pasos:</p><ol class="steps"><li><span>El proxy toma el realm del usuario y pide al DNS un registro <b>NAPTR</b> (<i>Naming Authority Pointer</i>, puntero de autoridad de nombres) de ese dominio. El registro dice qué servicio ofrece (por ejemplo <code>aaa+auth:radius.tls.tcp</code>, autenticación por RADIUS sobre TLS) y en qué nombre seguir buscando.</span></li><li><span>Con ese nombre pide un registro <b>SRV</b> (<i>service record</i>, registro de servicio), que da el nombre de los servidores, su puerto (2083) y su prioridad.</span></li><li><span>Pide las direcciones de esos servidores, abre la conexión TLS y comprueba que el certificado corresponde al realm.</span></li></ol><p>El tercer paso es el importante: cualquiera puede publicar cualquier cosa en su DNS, así que lo que da confianza no es el registro sino el certificado, firmado por una autoridad que la federación reconoce. Las federaciones a veces usan etiquetas propias en lugar de <code>aaa+auth</code>: eduroam, por ejemplo, publica <code>x-eduroam:radius.tls</code>.</p></div><figure class="fig fig-esquema" id="07-diagrama-5"><div class="lienzo"><svg viewBox="0 0 980 330" style="min-width:740px" role="img" aria-label="Del realm al servidor en tres consultas DNS. El realm cuadrillasdelvalle.example; la consulta NAPTR devuelve el servicio aaa+auth:radius.tls.tcp y el nombre _radsec._tcp.cuadrillasdelvalle.example; la consulta SRV devuelve dos servidores con prioridad 10 y 20 en el puerto 2083; la consulta de direcciones devuelve 203.0.113.20 y 203.0.113.21; al final, la conexión TLS, donde el certificado del servidor tiene que nombrar ese realm. Debajo, lo que puede salir mal en cada paso: no hay registro, el servidor no responde o el certificado no corresponde.">
+  <defs>
+    <marker id="a7f5-fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--c-apl)"/></marker>
+  </defs>
+  <g class="t t-xs t-b t-m">
+    <text x="20" y="30">REALM</text><text x="210" y="30">1 · NAPTR</text><text x="420" y="30">2 · SRV</text><text x="630" y="30">3 · DIRECCIONES</text><text x="810" y="30">4 · TLS</text>
+  </g>
+  <rect x="20" y="44" width="160" height="110" rx="10" class="caja"/>
+  <text x="100" y="80" text-anchor="middle" class="t t-s">el usuario escribió</text>
+  <text x="100" y="102" text-anchor="middle" class="t t-s t-mono t-b">cuadrillas</text>
+  <text x="100" y="118" text-anchor="middle" class="t t-s t-mono t-b">delvalle.example</text>
+
+  <rect x="210" y="44" width="180" height="110" rx="10" class="c-apl"/>
+  <text x="300" y="70" text-anchor="middle" class="t t-s">servicio</text>
+  <text x="300" y="88" text-anchor="middle" class="t t-s t-mono">aaa+auth:</text>
+  <text x="300" y="104" text-anchor="middle" class="t t-s t-mono">radius.tls.tcp</text>
+  <text x="300" y="124" text-anchor="middle" class="t t-s">sigue en</text>
+  <text x="300" y="142" text-anchor="middle" class="t t-xs t-mono">_radsec._tcp.cuadr…</text>
+
+  <rect x="420" y="44" width="180" height="110" rx="10" class="c-apl"/>
+  <text x="510" y="70" text-anchor="middle" class="t t-s">prioridad · puerto · nombre</text>
+  <text x="510" y="96" text-anchor="middle" class="t t-s t-mono">10 · 2083 · rad1</text>
+  <text x="510" y="116" text-anchor="middle" class="t t-s t-mono">20 · 2083 · rad2</text>
+  <text x="510" y="140" text-anchor="middle" class="t t-s t-m">el número menor va primero</text>
+
+  <rect x="630" y="44" width="150" height="110" rx="10" class="c-apl"/>
+  <text x="705" y="78" text-anchor="middle" class="t t-s">rad1 →</text>
+  <text x="705" y="96" text-anchor="middle" class="t t-s t-mono">203.0.113.20</text>
+  <text x="705" y="120" text-anchor="middle" class="t t-s">rad2 →</text>
+  <text x="705" y="138" text-anchor="middle" class="t t-s t-mono">203.0.113.21</text>
+
+  <rect x="810" y="44" width="150" height="110" rx="10" class="c-tra"/>
+  <text x="885" y="72" text-anchor="middle" class="t t-s">el certificado</text>
+  <text x="885" y="90" text-anchor="middle" class="t t-s">tiene que nombrar</text>
+  <text x="885" y="108" text-anchor="middle" class="t t-s">el realm y estar</text>
+  <text x="885" y="126" text-anchor="middle" class="t t-s">firmado por una</text>
+  <text x="885" y="144" text-anchor="middle" class="t t-s">autoridad confiable</text>
+
+  <line x1="180" y1="99" x2="207" y2="99" class="ln s-apl" style="stroke-width:2" marker-end="url(#a7f5-fl)"/>
+  <line x1="390" y1="99" x2="417" y2="99" class="ln s-apl" style="stroke-width:2" marker-end="url(#a7f5-fl)"/>
+  <line x1="600" y1="99" x2="627" y2="99" class="ln s-apl" style="stroke-width:2" marker-end="url(#a7f5-fl)"/>
+  <line x1="780" y1="99" x2="807" y2="99" class="ln s-apl" style="stroke-width:2" marker-end="url(#a7f5-fl)"/>
+
+  <g class="t t-s">
+    <text x="210" y="190" class="t-b k-warm">Si no hay registro</text>
+    <text x="210" y="208">se usa la tabla manual</text>
+    <text x="210" y="226">o se rechaza</text>
+    <text x="420" y="190" class="t-b k-warm">Si rad1 no responde</text>
+    <text x="420" y="208">se prueba rad2,</text>
+    <text x="420" y="226">el de mayor número</text>
+    <text x="630" y="190" class="t-b k-warm">Si no resuelve</text>
+    <text x="630" y="208">se prueba la otra</text>
+    <text x="630" y="226">dirección</text>
+    <text x="810" y="190" class="t-b k-warm">Si no corresponde</text>
+    <text x="810" y="208">se corta sin mandar</text>
+    <text x="810" y="226">ningún pedido</text>
+  </g>
+  <line x1="20" y1="256" x2="960" y2="256" class="ln ln-d"/>
+  <text x="490" y="284" text-anchor="middle" class="t t-s">El DNS dice dónde buscar; la confianza la da el certificado, no el registro.</text>
+  <text x="490" y="306" text-anchor="middle" class="t t-s t-m">eduroam publica la misma forma con su propia etiqueta, x-eduroam:radius.tls (capítulo 11).</text>
+</svg></div><figcaption><b>Del realm al servidor, en tres consultas.</b> De izquierda a derecha: el realm <code>cuadrillasdelvalle.example</code>; la consulta NAPTR, que devuelve el servicio <code>aaa+auth:radius.tls.tcp</code> y el nombre <code>_radsec._tcp.cuadrillasdelvalle.example</code>; la consulta SRV, que devuelve dos servidores con su prioridad y el puerto 2083; la consulta de direcciones, que devuelve <code>203.0.113.20</code> y <code>203.0.113.21</code>; y al final la conexión TLS, donde el certificado del servidor tiene que nombrar ese realm. Debajo, en naranja, lo que puede salir mal en cada paso: no hay registro (se usa la tabla manual o se rechaza), el servidor no responde (se prueba el siguiente por prioridad) o el certificado no corresponde (se corta sin mandar nada).</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira cómo publica una red académica sus servidores RadSec</h3></div><p>Vas a hacer, con consultas DNS públicas y de solo lectura, los pasos 1 y 2 de la búsqueda para el realm <code>surf.nl</code>, de la red académica de los Países Bajos, que los publica para eduroam. En Windows, el comando <code>nslookup</code> no entiende NAPTR, así que esa consulta se hace con el servicio público de DNS sobre HTTPS de Google, que contesta en JSON.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s "https://dns.google/resolve?name=surf.nl&amp;type=NAPTR"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Resolve-DnsName -Name _radsec._tcp.eduroam.nl -Type SRV</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>dig +short NAPTR surf.nl</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>dig +short SRV _radsec._tcp.eduroam.nl</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la respuesta NAPTR, busca la etiqueta del servicio y el nombre que dice dónde seguir.</span></li><li><span>En la respuesta SRV, anota los servidores, su prioridad y su puerto.</span></li><li><span>Prueba la primera consulta con otro dominio académico que conozcas, por ejemplo <code>ed.ac.uk</code>.</span></li></ol><p><b>Qué observar:</b> el NAPTR de <code>surf.nl</code> dice <code>x-eduroam:radius.tls</code> y apunta a <code>_radsec._tcp.eduroam.nl</code>, el nombre del servicio RadSec de la federación del país, no a un servidor de la propia institución. El SRV devuelve dos servidores en el puerto 2083 con prioridades distintas: el de número menor es el primero y el otro, el respaldo. Es la misma tabla de realms de este capítulo, pero publicada en el DNS. Los nombres concretos pueden cambiar con el tiempo; la forma no.</p></div></section>
+<section><h2>RADIUS/1.1: TLS sin MD5</h2><div class="prose"><p>RadSec cifra el viaje, pero por dentro el paquete sigue siendo el de 1997: el autenticador calculado con MD5, la clave ocultada con MD5 y el secreto fijo <code>radsec</code>. Dentro de un túnel TLS, todo eso es trabajo inútil y una dependencia de un algoritmo viejo que algunas organizaciones ya no pueden usar por política.</p><p><b>RADIUS/1.1</b> es la respuesta del IETF, publicada como la <b><a href="https://www.rfc-editor.org/rfc/rfc9765" target="_blank" rel="noopener">RFC 9765</a></b> en abril de 2025, con categoría experimental. No cambia RADIUS sobre UDP: solo funciona dentro de RadSec. Las dos puntas lo acuerdan al abrir la conexión con <b>ALPN</b> (<i>Application-Layer Protocol Negotiation</i>, negociación del protocolo de aplicación), la misma extensión de TLS con que un navegador y un servidor web acuerdan qué versión de HTTP usar: si los dos anuncian <code>radius/1.1</code>, la conexión lo usa; si no, sigue con el RADIUS de siempre. Lo que cambia por dentro:</p><div class="tbl"><table><thead><tr><th></th><th>RADIUS de siempre dentro de RadSec</th><th>RADIUS/1.1</th></tr></thead><tbody><tr><td>Versión de TLS</td><td>La que acuerden</td><td>TLS 1.3 o más nueva</td></tr><tr><td>Secreto compartido</td><td>Fijo, <code>radsec</code>; se sigue usando en los cálculos</td><td>Desaparece</td></tr><tr><td>Autenticadores de 16 bytes</td><td>Calculados con MD5</td><td>Reemplazados por un número de 4 bytes (<i>Token</i>) que empareja pedido y respuesta; el resto queda reservado</td></tr><tr><td>Identificador de 1 byte</td><td>Empareja pedido y respuesta</td><td>Sin uso: lo reemplaza el Token</td></tr><tr><td><code>Message-Authenticator</code></td><td>Se calcula</td><td>No se manda</td></tr><tr><td><code>User-Password</code> y claves</td><td>Ocultados con MD5</td><td>Van tal cual: los protege TLS</td></tr></tbody></table></div><p>El Token de 4 bytes resuelve de paso un límite viejo: con un identificador de un byte, una conexión no puede tener más de 256 pedidos en vuelo, un techo que un proxy con mucho tráfico alcanza.</p></div></section>
+<section><h2>Pasarelas RadSec para equipos que solo hablan UDP</h2><div class="prose"><p>Queda un problema práctico. Muchos equipos de red, puntos de acceso, switches y concentradores, solo saben RADIUS sobre UDP. Para llevarlos a RadSec sin cambiarlos se pone, cerca de ellos y dentro de la red propia, una <b>pasarela</b> (<i>gateway</i>): un proxy que recibe UDP de un lado y habla TLS del otro.</p><p>El ejemplo de código abierto más conocido es <b>radsecproxy</b>, nacido en las redes académicas del norte de Europa para eduroam y mantenido hoy como proyecto público. Es un proxy liviano: recibe RADIUS sobre UDP, TCP, TLS o DTLS, enruta por realm con una tabla parecida a la de este capítulo, habla Status-Server y descubre servidores por DNS. FreeRADIUS, que el capítulo <a href="15-montar-los-servidores.html">Montar los servidores</a> monta paso a paso, también habla RadSec, y varias plataformas comerciales de AAA lo traen; todos son ejemplos del mercado.</p><p>En Fibra Ejemplo, <code>proxy-1</code> y <code>proxy-2</code> cumplen ese papel: reciben de <code>aaa-1</code> y <code>aaa-2</code> por UDP dentro de la red de gestión y hablan RadSec hacia afuera. El día que un grupo de puntos de acceso de las plazas tenga que mandar sus pedidos por un enlace alquilado, la misma pieza, puesta a su lado, convierte ese tramo en TLS sin tocar los equipos.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región tenía su Wi-Fi corporativo autenticado contra el servidor de una empresa del grupo, en otra ciudad, por RADIUS sobre UDP a través de un enlace contratado a un tercero. Nadie lo veía como un riesgo hasta que una revisión de seguridad capturó, en ese enlace, los nombres de usuario y las direcciones físicas de los equipos de todos los empleados, en texto claro. El arreglo fue poner una pasarela RadSec a cada lado del enlace, con certificados emitidos por la autoridad interna, sin cambiar ni un punto de acceso. La revisión siguiente, en el mismo enlace, vio solo una conexión TLS al puerto 2083.</p></div><div class="ml"><b>En la práctica</b><p>Cuando un usuario de otra organización dice que «no le entra», el primer paso es mirar el realm en el registro de <code>aaa-1</code>: un realm mal escrito se rechaza en casa y nunca sale. Si el realm es correcto, el segundo paso es el estado del proxy hacia esa organización: si su servidor está marcado como caído, el problema no está en Fibra Ejemplo, y lo que corresponde es avisarle a la otra parte. Por eso conviene tener, por cada organización a la que se reenvía, un contacto técnico escrito y una alarma que salte cuando sus servidores dejan de contestar Status-Server.</p></div><div class="prose"><p>Hugo entra a la VPN cada mañana sin saber nada de esto. Su pedido pasa por <code>aaa-1</code>, por <code>proxy-1</code> y por el servidor de su empresa, cifrado en el tramo que cruza Internet, y vuelve en dos segundos; si un servidor de la contratista se cae, el proxy lo nota con Status-Server y manda su pedido al otro.</p><p>Lo que te llevas: <b>el dominio del usuario dice quién lo autentica; entre organizaciones, RADIUS viaja por TLS y con certificados.</b></p></div><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué parte de <code>hugo@cuadrillasdelvalle.example</code> mira un proxy para decidir adónde reenviar, y quién mira el resto?</summary><p>El realm, <code>cuadrillasdelvalle.example</code>. La parte del usuario es asunto del servidor de casa, que la busca en su directorio.</p></details><details><summary>¿Para qué sirve el atributo <code>Proxy-State</code> y quién lo quita?</summary><p>Lo agrega cada proxy al reenviar; el servidor de casa lo copia sin tocarlo en la respuesta, y el mismo proxy que lo puso lo quita al volver y lo usa para saber a qué pedido original corresponde.</p></details><details><summary>¿Por qué cada proxy del camino puede ver una clave enviada con PAP?</summary><p>Porque <code>User-Password</code> va ocultado con el secreto de cada tramo: el proxy lo destapa con el secreto del tramo anterior y lo vuelve a tapar con el del siguiente, así que en el medio lo tiene en claro.</p></details><details><summary>¿Qué ventaja tiene Status-Server frente a esperar que falle un pedido real?</summary><p>Permite saber si un servidor está vivo sin usar pedidos de usuarios: el proxy no gasta clientes para detectar la caída ni para comprobar la vuelta, y como lleva firma y no se reenvía, mide un solo tramo sin que nadie lo falsifique.</p></details><details><summary>¿Qué protege RadSec que RADIUS sobre UDP no protege, y qué reemplaza al secreto compartido?</summary><p>Cifra todo el paquete, también los atributos que antes viajaban a la vista, e impide cambiarlo en el camino. La identidad de cada punta la dan certificados (o claves precompartidas), y el secreto queda fijo en <code>radsec</code>.</p></details><details><summary>¿Qué cambia RADIUS/1.1 respecto de RADIUS dentro de RadSec?</summary><p>Exige TLS 1.3, elimina el secreto, MD5 y <code>Message-Authenticator</code>, reemplaza los autenticadores y el identificador por un Token de 4 bytes y manda las claves sin ocultar, porque las protege TLS. Se acuerda con ALPN al abrir la conexión.</p></details></div><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la normalización Unicode NFC y por qué importa para comparar realms con letras fuera del ASCII?<small>Pista: busca «Unicode normalization NFC» y la sección 2.6 de la <a href="https://www.rfc-editor.org/rfc/rfc7542" target="_blank" rel="noopener">RFC 7542</a>.</small></li><li>¿Qué es el bloqueo de cabeza de línea de TCP y por qué afecta a muchos pedidos que comparten una sola conexión?<small>Pista: busca «TCP head-of-line blocking».</small></li><li>¿Cómo revoca una autoridad un certificado antes de que venza, y qué son CRL y OCSP?<small>Pista: busca «certificate revocation CRL OCSP».</small></li><li>¿Qué es el temporizador de vigilancia (<i>watchdog</i>) de la <a href="https://www.rfc-editor.org/rfc/rfc3539" target="_blank" rel="noopener">RFC 3539</a> y por qué lo citan las normas de RadSec?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc3539" target="_blank" rel="noopener">RFC 3539</a> watchdog AAA transport».</small></li><li>¿Qué es DNSSEC y qué agregaría a la búsqueda de servidores de la <a href="https://www.rfc-editor.org/rfc/rfc7585" target="_blank" rel="noopener">RFC 7585</a>?<small>Pista: busca «DNSSEC qué protege».</small></li></ol></div><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc7542" target="_blank" rel="noopener">RFC 7542: The Network Access Identifier (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5997" target="_blank" rel="noopener">RFC 5997: Use of Status-Server Packets in RADIUS (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc6614" target="_blank" rel="noopener">RFC 6614: TLS Encryption for RADIUS (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc7585" target="_blank" rel="noopener">RFC 7585: Dynamic Peer Discovery for RADIUS/TLS and RADIUS/DTLS (inglés) <small>norma</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9765" target="_blank" rel="noopener">RFC 9765: RADIUS/1.1 (inglés) <small>norma</small></a><a class="vid" href="https://datatracker.ietf.org/doc/draft-ietf-radext-radiusdtls-bis/" target="_blank" rel="noopener">RadSec over TLS and DTLS: el borrador que unifica RadSec, en el IETF (inglés) <small>borrador</small></a><a class="vid" href="https://radsecproxy.github.io/" target="_blank" rel="noopener">radsecproxy (inglés) <small>herramienta</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const N={
+    nas:{x:20,y:140,w:110,t:'VPN-1',s:'NAS'},
+    aaa:{x:170,y:140,w:120,t:'aaa-1',s:'10.10.40.11'},
+    prx:{x:330,y:140,w:120,t:'proxy-1',s:'192.0.2.10'},
+    dir:{x:330,y:20,w:150,t:'Directorio',s:'fibraejemplo.example'},
+    cdv:{x:520,y:60,w:180,t:'Cuadrillas del Valle',s:'203.0.113.20'},
+    mov:{x:520,y:140,w:180,t:'Operador móvil socio',s:'movilsocio.example'},
+    fed:{x:520,y:220,w:180,t:'Federación',s:'capítulo 11'},
+    rej:{x:170,y:260,w:150,t:'Rechazo',s:'Access-Reject'}
+  };
+  const E=[['nas','aaa'],['aaa','dir'],['aaa','prx'],['prx','cdv'],['prx','mov'],['prx','fed'],['aaa','rej']];
+  const H=44;
+  const cx=n=>N[n].x+N[n].w/2, cy=n=>N[n].y+H/2;
+  const conoce={dir:['graciela','irene','jorge','marta','raul','rodrigo','daniela','beatriz'],cdv:['hugo','ramon','anonymous'],fed:['universidad.example']};
+  const rnd=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return h;};
+  function ruta(){
+    const u=$('#a7a-user').value.trim();
+    const at=u.lastIndexOf('@');
+    const usr=at<0?u:u.slice(0,at), realm=at<0?'':u.slice(at+1);
+    const may=$('#a7a-may').checked;
+    const r=may?realm.toLowerCase():realm;
+    const ps1='a1-'+String(rnd(u)%9000+1000), ps2='p1-'+String(rnd(u+'x')%9000+1000).padStart(4,'0');
+    const P=[], on=new Set(['nas']), edges=new Set(['nas-aaa']);
+    P.push('<b>VPN-1 → aaa-1</b>: Access-Request id 17, <code>User-Name = '+esc(u||'(vacío)')+'</code>, la clave ocultada con <code>lab-secreto-vpn-1</code>.');
+    on.add('aaa');
+    let regla=null;
+    if(!realm){regla=$('#a7a-r-null').checked?'local':null;P.push('aaa-1 no encuentra arroba: el pedido no trae realm.');}
+    else if(r==='fibraejemplo.example'&&$('#a7a-r-fe').checked)regla='local';
+    else if(r==='cuadrillasdelvalle.example'&&$('#a7a-r-cdv').checked)regla='cdv';
+    else if(r==='movilsocio.example'&&$('#a7a-r-mov').checked)regla='mov';
+    if(realm&&!regla&&!may&&realm.toLowerCase()!==realm&&['fibraejemplo.example','cuadrillasdelvalle.example','movilsocio.example'].includes(realm.toLowerCase()))
+      P.push('aaa-1 compara letra por letra: <code>'+esc(realm)+'</code> no es igual a <code>'+esc(realm.toLowerCase())+'</code>, así que no lo reconoce.');
+    if(realm&&regla)P.push('aaa-1 busca <code>'+esc(realm)+'</code> en su tabla'+(may&&realm!==r?' (sin distinguir mayúsculas)':'')+' y encuentra una regla.');
+    if(!regla){
+      const d=$('#a7a-def').value;
+      if(realm||!$('#a7a-r-null').checked){
+        if(d==='rej'){regla='rej';P.push('Ninguna fila coincide: se aplica <code>DEFAULT</code>, rechazar en casa. El pedido no sale de la sede.');}
+        else if(d==='fed'){regla='fed';P.push('Ninguna fila coincide: se aplica <code>DEFAULT</code>, mandarlo a la federación.');}
+        else regla='none';
+      }
+    }
+    let fin='',cls='fin',det='';
+    if(regla==='local'){
+      on.add('dir');edges.add('aaa-dir');
+      const ok=conoce.dir.includes(usr.toLowerCase());
+      P.push('aaa-1 atiende el pedido él mismo y pregunta al directorio por <code>'+esc(usr||'(vacío)')+'</code>.');
+      fin=ok?'Access-Accept de aaa-1':'Access-Reject de aaa-1: el directorio no conoce a «'+esc(usr)+'»';cls=ok?'fin':'mal';
+      det='Sin proxies: un salto, un secreto.';
+    }else if(regla==='rej'){
+      on.add('rej');edges.add('aaa-rej');fin='Access-Reject de aaa-1, en milisegundos';cls='mal';
+      det='Rechazar en casa evita mandar a Internet nombres mal escritos y no le da a nadie de afuera la oportunidad de contestar por ti.';
+    }else if(regla==='none'){
+      fin='Sin respuesta: aaa-1 descarta el pedido';cls='mal';
+      det='Sin regla para ese realm, el pedido se descarta en silencio. VPN-1 reintenta, se rinde y el usuario ve «el servidor no responde». Una regla <code>DEFAULT</code> explícita siempre es mejor que el silencio.';
+    }else{
+      on.add('prx');edges.add('aaa-prx');
+      P.push('<b>aaa-1 → proxy-1</b>: pedido nuevo, id 203, la clave vuelta a ocultar con el secreto de ese tramo y <code>Proxy-State = '+ps1+'</code>.');
+      const dst=regla;on.add(dst);edges.add('prx-'+dst);
+      const nom={cdv:'el servidor de Cuadrillas del Valle',mov:'el operador móvil socio',fed:'la federación'}[dst];
+      P.push('<b>proxy-1 → '+nom+'</b>: por RadSec (TLS, puerto 2083), id 61 y un segundo <code>Proxy-State = '+ps2+'</code>. El <code>User-Name</code> va tal como lo escribió el usuario.');
+      let ok;
+      if(dst==='cdv')ok=conoce.cdv.includes(usr.toLowerCase());
+      else if(dst==='mov')ok=usr.length>0;
+      else ok=conoce.fed.includes(r);
+      const quien={cdv:'la contratista',mov:'el operador móvil',fed:'la federación'}[dst];
+      P.push(quien.charAt(0).toUpperCase()+quien.slice(1)+' contesta '+(ok?'Access-Accept':'Access-Reject')+' y copia los dos <code>Proxy-State</code> sin tocarlos.');
+      P.push('<b>proxy-1 → aaa-1</b>: quita <code>'+ps2+'</code> y filtra la autorización que vino de afuera. <b>aaa-1 → VPN-1</b>: quita <code>'+ps1+'</code>, agrega la suya y contesta con el id 17 original.');
+      fin=(ok?'Access-Accept':'Access-Reject')+' que decidió '+quien;cls=ok?'fin':'mal';
+      det=dst==='fed'?'En la sede no conviene: la VPN de Fibra Ejemplo no es para visitantes. En el Wi-Fi de las plazas, en cambio, esta es la regla que permite recibir a gente de otras organizaciones (capítulo 11).':
+        (usr.toLowerCase()==='anonymous'?'El proxy no necesitó el nombre real: solo miró el realm. Con EAP, el nombre real viaja cifrado dentro del túnel (capítulo 8).':'Fibra Ejemplo no conoció nunca la clave del usuario: decidió quien la guarda.');
+      if(dst==='fed'&&!ok)det='La federación no encontró el dominio <code>'+esc(realm)+'</code>: el rechazo viajó de vuelta por todos los proxies. '+det;
+    }
+    return {P,on,edges,fin,cls,det,regla};
+  }
+  function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function dibujar(R){
+    let h='';
+    E.forEach(([a,b])=>{
+      const k=a+'-'+b;const on=R.edges.has(k);
+      h+='<line x1="'+cx(a)+'" y1="'+cy(a)+'" x2="'+cx(b)+'" y2="'+cy(b)+'" class="a7a-e'+(on?' on':'')+'"/>';
+    });
+    h+='<text x="470" y="320" class="a7a-lb">proxy-1 → afuera: RadSec</text><text x="140" y="130" class="a7a-lb">UDP</text><text x="300" y="130" class="a7a-lb">UDP</text>';
+    Object.keys(N).forEach(k=>{
+      const n=N[k];let c='a7a-n';
+      if(R.on.has(k))c+=(k==='dir'||k==='cdv'||k==='mov'||k==='fed'||k==='rej')?(R.cls==='fin'?' fin':' mal'):' on';else c+=' off';
+      if(k==='rej'&&R.on.has(k))c='a7a-n mal';
+      h+='<g class="'+c+'"><rect x="'+n.x+'" y="'+n.y+'" width="'+n.w+'" height="'+H+'" rx="9"/><text x="'+(n.x+n.w/2)+'" y="'+(n.y+19)+'" text-anchor="middle">'+n.t+'</text><text x="'+(n.x+n.w/2)+'" y="'+(n.y+35)+'" text-anchor="middle" class="s">'+n.s+'</text></g>';
+    });
+    $('#a7a-svg').innerHTML=h;
+  }
+  function vista(){
+    const R=ruta();dibujar(R);
+    $('#a7a-out').innerHTML='<span class="'+(R.cls==='fin'?'ok':'warn')+'">'+R.fin+'</span><ol class="a7a-pasos">'+R.P.map(p=>'<li>'+p+'</li>').join('')+'</ol><span>'+R.det+'</span>';
+  }
+  $('#a7a-pre').addEventListener('change',()=>{$('#a7a-user').value=$('#a7a-pre').value;vista();});
+  $('#a7a-user').addEventListener('input',vista);
+  ['#a7a-r-fe','#a7a-r-null','#a7a-r-cdv','#a7a-r-mov','#a7a-def','#a7a-may'].forEach(s=>$(s).addEventListener('change',vista));
+  vista();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const T=120, CAE=10, REVIVE=30, ESPERA_SS=2;
+  let ss=false;
+  function simular(){
+    const L=+$('#a7b-l').value, W=+$('#a7b-w').value, I=+$('#a7b-i').value, R=+$('#a7b-r').value;
+    const A=[],B=[],probes=[];
+    let estado='vivo', pend=null, hasta=0, primero=null, perdidos=0, vuelveCarga=null, deteccion=null, sondasA=0;
+    const up=t=>t<CAE||t>=R;
+    for(let t=0;t<T;t++){
+      // sondas
+      if(ss&&t%I===0){
+        sondasA++;
+        const ok=up(t);probes.push({t,ok});
+        if(!ok&&estado==='vivo'&&pend===null)pend=t+ESPERA_SS;
+        if(ok){pend=null;}
+        if(ok&&estado!=='vivo'){estado='vivo';if(vuelveCarga===null&&t>=R)vuelveCarga=t;}
+      }
+      if(ss&&pend!==null&&t>=pend&&estado==='vivo'){estado='dudoso';pend=null;if(deteccion===null)deteccion=t-CAE;}
+      // reglas sin Status-Server
+      if(!ss){
+        if(estado==='vivo'&&!up(t)){if(primero===null)primero=t;if(t-primero>=W){estado='caido';hasta=t+REVIVE;primero=null;if(deteccion===null)deteccion=t-CAE;}}
+        if(estado==='caido'&&t>=hasta){estado='vivo';primero=null;if(up(t)&&vuelveCarga===null&&t>=R)vuelveCarga=t;}
+      }else{
+        // con SS, un pedido real sin respuesta también lo pone dudoso después de W
+        if(estado==='vivo'&&!up(t)){if(primero===null)primero=t;if(t-primero>=W){estado='dudoso';if(deteccion===null)deteccion=t-CAE;}}
+        if(estado==='vivo'&&up(t))primero=null;
+      }
+      if(estado==='vivo'){
+        const a=L/2;
+        if(up(t)){A.push('ok');}else{A.push('lost');perdidos+=a;}
+        B.push('ok');
+        if(t>=R&&vuelveCarga===null)vuelveCarga=t;
+      }else{A.push('idle');B.push('ok');}
+    }
+    return {A,B,probes,perdidos:Math.round(perdidos),vuelveCarga,deteccion,sondasA,L,W,I,R};
+  }
+  function vista(){
+    $('#a7b-sin').setAttribute('aria-pressed',String(!ss));$('#a7b-con').setAttribute('aria-pressed',String(ss));
+    $('#a7b-lv').textContent=$('#a7b-l').value+' pedidos/s';$('#a7b-wv').textContent=$('#a7b-w').value+' s';
+    $('#a7b-iv').textContent=$('#a7b-i').value+' s';$('#a7b-rv').textContent=$('#a7b-r').value+' s';
+    $('#a7b-i').disabled=!ss;
+    const S=simular();
+    const x0=90,w=5,ya=40,yb=110,h=36;
+    let g='';
+    g+='<rect x="'+(x0+CAE*w)+'" y="'+(ya-6)+'" width="'+((S.R-CAE)*w)+'" height="'+(h+12)+'" class="a7b-down"/>';
+    g+='<text x="10" y="'+(ya+16)+'" class="a7b-t">Servidor A</text><text x="10" y="'+(ya+31)+'" class="a7b-s">203.0.113.20</text>';
+    g+='<text x="10" y="'+(yb+16)+'" class="a7b-t">Servidor B</text><text x="10" y="'+(yb+31)+'" class="a7b-s">203.0.113.21</text>';
+    for(let t=0;t<T;t++){
+      g+='<rect x="'+(x0+t*w)+'" y="'+ya+'" width="'+(w-1)+'" height="'+h+'" class="a7b-'+S.A[t]+'"/>';
+      g+='<rect x="'+(x0+t*w)+'" y="'+yb+'" width="'+(w-1)+'" height="'+h+'" class="a7b-'+S.B[t]+'"/>';
+    }
+    S.probes.forEach(p=>{g+='<circle cx="'+(x0+p.t*w+2)+'" cy="'+(ya-14)+'" r="3.5" class="a7b-probe'+(p.ok?'':' x')+'"/>';});
+    for(let t=0;t<=T;t+=20){g+='<line x1="'+(x0+t*w)+'" y1="'+(yb+h+4)+'" x2="'+(x0+t*w)+'" y2="'+(yb+h+10)+'" class="a7b-ax"/><text x="'+(x0+t*w)+'" y="'+(yb+h+24)+'" text-anchor="middle" class="a7b-s">'+t+' s</text>';}
+    g+='<text x="'+(x0+CAE*w+4)+'" y="'+(ya+h+18)+'" class="a7b-s">A se cae</text>';
+    if(S.R<T)g+='<text x="'+(x0+S.R*w+4)+'" y="'+(ya+h+18)+'" class="a7b-s">A vuelve</text>';
+    $('#a7b-svg').innerHTML=g;
+    const tec=Math.max(1,Math.round(S.perdidos/2));
+    let txt='<span class="'+(S.perdidos>S.L*4?'warn':'ok')+'">Pedidos sin respuesta: '+S.perdidos+'</span>';
+    txt+='<span>Cada uno es un técnico esperando: VPN-1 reintenta y, si el reintento cae en A, espera otra vez.</span>';
+    if(S.deteccion!==null)txt+='<span>El proxy dejó de mandarle pedidos a A '+S.deteccion+' s después de la caída.</span>';
+    if(!ss){
+      const intentos=S.A.reduce((n,v,i)=>n+(v==='lost'&&(i===0||S.A[i-1]!=='lost')?1:0),0);
+      txt+='<span>Sin Status-Server, el proxy solo se entera por los pedidos reales: los espera '+S.W+' s cada vez. Para saber si A volvió, cada '+REVIVE+' s le manda otra vez pedidos de técnicos'+(intentos>1?': lo intentó '+intentos+' veces mientras A seguía apagado':'')+'.</span>';
+    }else{
+      txt+='<span>Con Status-Server cada '+S.I+' s, una sonda sin respuesta en '+ESPERA_SS+' s basta para dejar de mandarle pedidos, y la vuelta la descubre otra sonda, no un técnico. Costo: '+S.sondasA+' sondas a A en dos minutos, un paquete pequeño cada una.</span>';
+    }
+    if(S.vuelveCarga!==null)txt+='<span>A volvió a recibir pedidos en el segundo '+S.vuelveCarga+(S.vuelveCarga>S.R?', '+(S.vuelveCarga-S.R)+' s después de estar de nuevo en pie':'')+'.</span>';
+    else if(S.R<T)txt+='<span>En estos dos minutos, A nunca volvió a recibir pedidos aunque estaba en pie desde el segundo '+S.R+'.</span>';
+    $('#a7b-out').innerHTML=txt;
+  }
+  $('#a7b-sin').addEventListener('click',()=>{ss=false;vista();});
+  $('#a7b-con').addEventListener('click',()=>{ss=true;vista();});
+  ['#a7b-l','#a7b-w','#a7b-i','#a7b-r'].forEach(s=>$(s).addEventListener('input',vista));
+  vista();
+})();
+</script>
+<script>
+(function(){
+  const {$}=window.Lab;
+  const root=document.getElementById('07-lab-3')||document;
+  let modo='debil', cambiado=false;
+  const F=[
+    {k:'red',n:'Direcciones y puerto',v:m=>m==='debil'||m==='fuerte'?'192.0.2.10 → 203.0.113.20, UDP 1812':'192.0.2.10 → 203.0.113.20, TCP 2083'},
+    {k:'cab',n:'Código e identificador',v:m=>m==='v11'?'1 (Access-Request) · Token 0x0000a3f1':'1 (Access-Request) · id 61'},
+    {k:'aut',n:'Autenticador',v:m=>m==='v11'?'(no existe: lo reemplaza el Token)':'9c 41 d2 07 … 16 bytes al azar'},
+    {k:'usr',n:'User-Name',v:()=>'hugo@cuadrillasdelvalle.example'},
+    {k:'mac',n:'Calling-Station-Id',v:()=>'02-1A-7C-44-90-3E (el portátil de Hugo)'},
+    {k:'nas',n:'NAS-Identifier',v:()=>'VPN-1'},
+    {k:'pwd',n:'User-Password',v:m=>m==='v11'?'Cuadrillas-2026! (sin ocultar: lo protege TLS)':m==='tls'?'ocultada con MD5 y el secreto fijo «radsec»':'ocultada con MD5 y el secreto del tramo'},
+    {k:'ma',n:'Message-Authenticator',v:m=>m==='v11'?'(no se manda)':'HMAC-MD5 de todo el paquete'}
+  ];
+  function visto(f,m){
+    const udp=m==='debil'||m==='fuerte';
+    if(f.k==='red')return {t:f.v(m),c:'ve'};
+    if(!udp)return {t:'cifrado (registro TLS de 212 bytes)',c:'oc'};
+    if(f.k==='pwd'){
+      if(m==='debil')return {t:'Cuadrillas-2026! (descifrada: el secreto «cuadrillas» cayó con un diccionario en segundos)',c:'ve'};
+      return {t:'5f a0 1c … 16 bytes ilegibles: el secreto aleatorio de 32 caracteres no se adivina',c:'oc'};
+    }
+    return {t:f.v(m),c:'ve'};
+  }
+  function fila(n,t,c,mod){return '<div class="a7c-f'+(mod?' a7c-mod':'')+'"><b>'+n+'</b><code class="'+(c?'a7c-'+c:'')+'">'+t+'</code></div>';}
+  function vista(){
+    root.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===modo)));
+    const udp=modo==='debil'||modo==='fuerte';
+    $('#a7c-ma').disabled=!udp;
+    let env='',esp='',vis=0;
+    F.forEach(f=>{
+      const mod=cambiado&&f.k==='mac';
+      env+=fila(f.n,f.v(modo),'',false);
+      const v=visto(f,modo);if(v.c==='ve')vis++;
+      esp+=fila(f.n,mod&&udp?'02-1A-7C-44-90-<b>3F</b> (cambiado por el espía)':v.t,v.c,mod);
+    });
+    $('#a7c-env').innerHTML=env;$('#a7c-esp').innerHTML=esp;
+    $('#a7c-bar').style.width=Math.round(vis/F.length*100)+'%';
+    let o='<span class="'+(vis>2?'warn':'ok')+'">El espía lee '+vis+' de '+F.length+' campos.</span>';
+    const msg={
+      debil:'Por UDP, todo lo que no es la clave viaja a la vista: quién es, desde qué equipo y por qué concentrador. Y con un secreto corto y de diccionario, la clave tampoco está a salvo: un pedido capturado alcanza para probar secretos sin conectarse a nada (capítulo 5).',
+      fuerte:'Un secreto largo y aleatorio salva la clave, pero no lo demás: el nombre, la dirección física y el concentrador siguen en claro, y la protección sigue dependiendo de MD5.',
+      tls:'Con RadSec el espía ve dos direcciones, el puerto 2083 y registros cifrados de cierto tamaño. Por dentro el paquete es el de siempre, con MD5 y el secreto fijo «radsec», pero ya no protegen nada: lo protege TLS.',
+      v11:'Con RADIUS/1.1, el espía ve lo mismo que con RadSec. La diferencia está adentro: no hay secreto, ni MD5, ni Message-Authenticator; un Token de 4 bytes empareja pedido y respuesta y la clave va tal cual, protegida por TLS 1.3.'
+    }[modo];
+    o+='<span>'+msg+'</span>';
+    if(cambiado){
+      if(udp&&$('#a7c-ma').checked)o+='<span class="ok">El espía cambió un byte de la dirección física. El servidor recalcula el Message-Authenticator, no coincide con el que trae el paquete y lo descarta: el cambio no pasa.</span>';
+      else if(udp)o+='<span class="warn">El espía cambió un byte y nadie lo notó. En un Access-Request sin Message-Authenticator, el autenticador son bytes al azar que no firman nada: el servidor recibe una dirección física falsa y la anota como verdadera.</span>';
+      else o+='<span class="ok">El espía cambió un byte del registro cifrado. TLS verifica la integridad de cada registro: la verificación falla y la conexión se corta. Nada alterado llega al servidor; el proxy abre otra conexión y vuelve a mandar.</span>';
+    }
+    $('#a7c-out').innerHTML=o;
+  }
+  root.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{modo=b.dataset.m;cambiado=false;vista();}));
+  $('#a7c-ma').addEventListener('change',vista);
+  $('#a7c-cambia').addEventListener('click',()=>{cambiado=true;vista();});
+  $('#a7c-reset').addEventListener('click',()=>{cambiado=false;vista();});
+  vista();
+})();
+</script>
+</body>
+</html>
