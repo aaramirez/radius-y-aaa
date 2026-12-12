@@ -1,0 +1,42 @@
+# RADIUS y AAA: autenticar, autorizar y contar
+
+> Cómo una red decide quién entra, qué puede hacer y cuánto usó: RADIUS a fondo (paquetes, atributos, secreto compartido, contabilidad, CoA, proxies, RadSec y Blast-RADIUS), EAP y 802.1X en Wi-Fi y en switches, eduroam y OpenRoaming, TACACS+ para administrar equipos, Diameter en la red móvil, VPN, MFA y directorios, y cómo se monta y se opera todo con FreeRADIUS, hostapd y tac_plus.
+
+Curso visual e interactivo de Alexander A. Ramírez M., con licencia CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es). Sitio: https://aaramirez.github.io/radius-y-aaa/
+
+Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso entero en un solo archivo: https://aaramirez.github.io/radius-y-aaa/curso-completo.md
+
+## Tabla de contenido
+
+- [Tabla de contenido](https://aaramirez.github.io/radius-y-aaa/temario.md)
+
+## Parte 1 · Las tres preguntas
+
+- [01. Tres preguntas](https://aaramirez.github.io/radius-y-aaa/01-tres-preguntas.md)
+- [02. Probar quién eres](https://aaramirez.github.io/radius-y-aaa/02-probar-quien-eres.md)
+
+## Parte 2 · RADIUS a fondo
+
+- [03. El paquete RADIUS](https://aaramirez.github.io/radius-y-aaa/03-el-paquete-radius.md)
+- [04. Autorizar con atributos](https://aaramirez.github.io/radius-y-aaa/04-autorizar-con-atributos.md)
+- [05. El secreto compartido](https://aaramirez.github.io/radius-y-aaa/05-el-secreto-compartido.md)
+- [06. Contar y cambiar](https://aaramirez.github.io/radius-y-aaa/06-contar-y-cambiar.md)
+- [07. Proxies, realms y RadSec](https://aaramirez.github.io/radius-y-aaa/07-proxies-realms-y-radsec.md)
+
+## Parte 3 · EAP y 802.1X: redes con puerta
+
+- [08. EAP](https://aaramirez.github.io/radius-y-aaa/08-eap.md)
+- [09. Métodos con túnel](https://aaramirez.github.io/radius-y-aaa/09-metodos-con-tunel.md)
+- [10. 802.1X en Wi-Fi y switches](https://aaramirez.github.io/radius-y-aaa/10-ochocientos-dos-uno-x.md)
+- [11. eduroam y OpenRoaming](https://aaramirez.github.io/radius-y-aaa/11-federaciones.md)
+
+## Parte 4 · Otros mundos de AAA
+
+- [12. TACACS+](https://aaramirez.github.io/radius-y-aaa/12-tacacs-plus.md)
+- [13. Diameter en la red móvil](https://aaramirez.github.io/radius-y-aaa/13-diameter-en-movil.md)
+- [14. VPN, MFA y directorios](https://aaramirez.github.io/radius-y-aaa/14-vpn-mfa-y-directorios.md)
+
+## Parte 5 · Construir y operar
+
+- [15. Montar los servidores](https://aaramirez.github.io/radius-y-aaa/15-montar-los-servidores.md)
+- [16. Operar, escalar y proteger](https://aaramirez.github.io/radius-y-aaa/16-operar-escalar-y-proteger.md)
